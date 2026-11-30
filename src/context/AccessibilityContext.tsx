@@ -47,6 +47,20 @@ import {
   syncOrganPledgeToFirestore,
 } from "../lib/firestoreSync";
 
+import {
+  VOICE_PREFS_EVENT,
+  cancelActiveSpeechOutput,
+  classifySpeechError,
+  getVoiceLanguageOption,
+  loadEnhancedMicMode,
+  loadPreferredVoiceLocale,
+  resolveSpeechLocale,
+  saveEnhancedMicMode,
+  savePreferredVoiceLocale,
+  type TriageMicState,
+} from "../lib/multilingualSpeech";
+import { GeminiAudioRecorderController } from "../lib/voiceRecorderClient";
+
 interface AccessibilityContextValue {
   userId: string;
   preferences: AccessibilityPreferences;
@@ -55,6 +69,12 @@ interface AccessibilityContextValue {
   showOnboardingPrompt: boolean;
   isListening: boolean;
   isSpeaking: boolean;
+  micState: TriageMicState;
+  voiceLocale: string;
+  enhancedMicMode: boolean;
+  interimTranscript: string;
+  micStatusMessage: string;
+  activeMicStream: MediaStream | null;
   lastVoiceTranscript: string;
   speechSupported: boolean;
   transcript: TranscriptEntry[];
@@ -66,6 +86,8 @@ interface AccessibilityContextValue {
   updatePreferences: (patch: Partial<AccessibilityPreferences>) => void;
   toggleVoiceMode: () => void;
   toggleVisualFirstMode: () => void;
+  setVoiceLocale: (locale: string) => void;
+  setEnhancedMicMode: (enabled: boolean) => void;
   addDevice: (device: AssistiveDevice) => void;
   removeDevice: (deviceId: string) => void;
   toggleDeviceSync: (deviceId: string) => void;
@@ -89,6 +111,7 @@ interface AccessibilityContextValue {
   clearTranscript: () => void;
   startListening: () => void;
   stopListening: () => void;
+  cancelListening: () => void;
   executeVoiceCommand: (rawTranscript: string) => Promise<void>;
 }
 
@@ -125,18 +148,45 @@ export function AccessibilityProvider({
   const [showOnboardingPrompt, setShowOnboardingPrompt] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [micState, setMicState] = useState<TriageMicState>("idle");
+  const [voiceLocaleState, setVoiceLocaleState] = useState<string>(() =>
+    loadPreferredVoiceLocale()
+  );
+  const [enhancedMicModeState, setEnhancedMicModeState] = useState<boolean>(() =>
+    loadEnhancedMicMode()
+  );
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [micStatusMessage, setMicStatusMessage] = useState("");
+  const [activeMicStream, setActiveMicStream] = useState<MediaStream | null>(null);
   const [lastVoiceTranscript, setLastVoiceTranscript] = useState("");
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [activeVisualAlert, setActiveVisualAlert] =
     useState<VisualAlertBanner | null>(null);
 
   const recognitionRef = useRef<any>(null);
+  const recorderRef = useRef<GeminiAudioRecorderController | null>(null);
   const speakFallbackTimerRef = useRef<number | null>(null);
+  const latestInterimRef = useRef<string>("");
 
   const speechSupported = useMemo(() => {
     if (typeof window === "undefined") return false;
     const win = window as any;
     return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
+  }, []);
+
+  // Keep voiceLocale and enhancedMicMode synchronized with AI Triage and other portals
+  useEffect(() => {
+    const handlePrefsEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ voiceLocale?: string; enhancedMicMode?: boolean }>).detail;
+      if (detail?.voiceLocale) {
+        setVoiceLocaleState(resolveSpeechLocale(detail.voiceLocale));
+      }
+      if (typeof detail?.enhancedMicMode === "boolean") {
+        setEnhancedMicModeState(detail.enhancedMicMode);
+      }
+    };
+    window.addEventListener(VOICE_PREFS_EVENT, handlePrefsEvent);
+    return () => window.removeEventListener(VOICE_PREFS_EVENT, handlePrefsEvent);
   }, []);
 
   const isPatientPortalRoute = location.pathname.startsWith("/patient");
@@ -577,7 +627,66 @@ export function AccessibilityProvider({
     [firebaseUser, userId]
   );
 
+  const cancelListening = useCallback(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.abort();
+      } catch {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore stop errors
+        }
+      }
+      recognitionRef.current = null;
+    }
+    if (recorderRef.current) {
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
+    setActiveMicStream(null);
+    setInterimTranscript("");
+    latestInterimRef.current = "";
+    setIsListening(false);
+    setMicState((prev) => (prev === "blocked" ? "blocked" : "idle"));
+  }, []);
+
+  const stopListeningRef = useRef<() => void>(() => {});
+  const executeVoiceCommandRef = useRef<(rawTranscript: string) => Promise<void>>(
+    async () => {}
+  );
+
   const stopListening = useCallback(() => {
+    // If Gemini Audio MediaRecorder is active, stop & transcribe it cleanly
+    if (recorderRef.current && recorderRef.current.isRecording()) {
+      const activeRecorder = recorderRef.current;
+      recorderRef.current = null;
+      setIsListening(false);
+      setActiveMicStream(null);
+      setMicState("processing");
+      setMicStatusMessage(
+        `Transcribing audio (${getVoiceLanguageOption(voiceLocaleState).label})...`
+      );
+
+      void activeRecorder.stopAndTranscribe(voiceLocaleState).then((result) => {
+        if (result.ok && result.transcript) {
+          setMicState("idle");
+          setMicStatusMessage("");
+          void executeVoiceCommandRef.current(result.transcript);
+        } else {
+          setMicState("idle");
+          const errMsg =
+            result.errorMessage || "Didn't catch that—try speaking closer to the mic";
+          setMicStatusMessage(errMsg);
+          toast.info(errMsg);
+        }
+      });
+      return;
+    }
+
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -586,8 +695,38 @@ export function AccessibilityProvider({
       }
       recognitionRef.current = null;
     }
+    setActiveMicStream(null);
+    setInterimTranscript("");
+    latestInterimRef.current = "";
     setIsListening(false);
-  }, []);
+    setMicState((prev) => (prev === "blocked" ? "blocked" : "idle"));
+  }, [voiceLocaleState]);
+
+  stopListeningRef.current = stopListening;
+
+  const setVoiceLocale = useCallback(
+    (nextLocale: string) => {
+      const canonical = savePreferredVoiceLocale(nextLocale);
+      setVoiceLocaleState(canonical);
+      setMicStatusMessage("");
+      if (isListening) {
+        cancelListening();
+      }
+    },
+    [cancelListening, isListening]
+  );
+
+  const setEnhancedMicMode = useCallback(
+    (enabled: boolean) => {
+      saveEnhancedMicMode(enabled);
+      setEnhancedMicModeState(enabled);
+      setMicStatusMessage("");
+      if (isListening) {
+        cancelListening();
+      }
+    },
+    [cancelListening, isListening]
+  );
 
   const executeVoiceCommand = useCallback(
     async (rawTranscript: string) => {
@@ -704,95 +843,220 @@ export function AccessibilityProvider({
     [appendTranscript, navigate, speak, stopListening, toggleVisualFirstMode]
   );
 
-  const startListening = useCallback(() => {
-    if (typeof window === "undefined") return;
-    const win = window as any;
-    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+  executeVoiceCommandRef.current = executeVoiceCommand;
 
-    if (!SpeechRec) {
-      setIsListening(true);
-      appendTranscript({
-        source: "guidance",
-        title: "Voice Command Input Ready",
-        text: "Microphone speech recognition is not available in this browser. Use the quick voice command buttons or type a command below.",
-        severity: "info",
-      });
-      toast.info("Browser speech recognition unavailable — use quick commands or type a command.");
-      return;
-    }
-
-    try {
-      stopListening();
+  const startGeminiVoiceRecording = useCallback(
+    async (localeOverride?: string, noticeMessage?: string) => {
+      cancelActiveSpeechOutput();
       if (speakFallbackTimerRef.current) {
         window.clearTimeout(speakFallbackTimerRef.current);
         speakFallbackTimerRef.current = null;
       }
       setIsSpeaking(false);
 
+      const activeLocale = resolveSpeechLocale(localeOverride || voiceLocaleState);
+      const langMeta = getVoiceLanguageOption(activeLocale);
+
+      const controller = new GeminiAudioRecorderController();
+      recorderRef.current = controller;
+      const startRes = await controller.start();
+
+      if (!startRes.ok) {
+        recorderRef.current = null;
+        setActiveMicStream(null);
+        setIsListening(false);
+        const err = startRes.error || classifySpeechError("not-allowed");
+        setMicState(err.nextMicState);
+        setMicStatusMessage(err.message);
+        if (err.message) {
+          toast.info(err.message);
+        }
+        return;
+      }
+
+      setActiveMicStream(startRes.stream || null);
+      setIsListening(true);
+      setMicState("listening");
+      setInterimTranscript("");
+      setMicStatusMessage(
+        noticeMessage ||
+          `Enhanced Multilingual Mic active (${langMeta.label}) — tap Listening when finished`
+      );
+      appendTranscript({
+        source: "guidance",
+        title: `Listening (${langMeta.shortLabel} · Gemini Audio)`,
+        text: `Speak in ${langMeta.nativeName} or English, then tap Listening to transcribe your command.`,
+        severity: "info",
+      });
+    },
+    [appendTranscript, voiceLocaleState]
+  );
+
+  const startListening = useCallback(() => {
+    if (typeof window === "undefined") return;
+
+    // Immediately silence any active app TTS so the mic never hears the app's own voice
+    cancelActiveSpeechOutput();
+    if (speakFallbackTimerRef.current) {
+      window.clearTimeout(speakFallbackTimerRef.current);
+      speakFallbackTimerRef.current = null;
+    }
+    setIsSpeaking(false);
+    cancelListening();
+
+    const activeLocale = resolveSpeechLocale(voiceLocaleState);
+    const langMeta = getVoiceLanguageOption(activeLocale);
+    const win = window as any;
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+    // Route directly to MediaRecorder + /api/transcribe when Enhanced Multilingual Mic is on
+    // or when the browser does not support native SpeechRecognition
+    if (enhancedMicModeState || !SpeechRec) {
+      void startGeminiVoiceRecording(
+        activeLocale,
+        !SpeechRec
+          ? `Browser speech unavailable—recording with Enhanced Multilingual Mic (${langMeta.label})`
+          : undefined
+      );
+      return;
+    }
+
+    try {
+      // Always construct a fresh SpeechRecognition instance inside the user's mic click handler
       const recognition = new SpeechRec();
       recognition.continuous = false;
-      recognition.interimResults = false;
-      recognition.lang = "en-IN";
-      let fallbackCaptureActive = false;
+      recognition.interimResults = true;
+      recognition.lang = activeLocale;
+
+      let settledWithResult = false;
+      let switchedToFallback = false;
 
       recognition.onstart = () => {
         setIsListening(true);
+        setMicState("listening");
+        setInterimTranscript("");
+        latestInterimRef.current = "";
+        setMicStatusMessage(`Listening in ${langMeta.label}...`);
         appendTranscript({
           source: "guidance",
-          title: "Listening...",
-          text: "Speak a command such as 'Go to Dashboard', 'Read my alerts', or 'Open Organ Donor Card'.",
+          title: `Listening (${langMeta.shortLabel})`,
+          text: `Speak in ${langMeta.nativeName} or say 'Go to Dashboard', 'Read my alerts', or 'Open Organ Donor Card'.`,
           severity: "info",
         });
       };
 
       recognition.onresult = (event: any) => {
-        const resultText = event.results?.[0]?.[0]?.transcript || "";
-        if (resultText) {
+        let finalText = "";
+        let interimText = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const piece = event.results[i]?.[0]?.transcript || "";
+          if (event.results[i].isFinal) {
+            finalText += piece;
+          } else {
+            interimText += piece;
+          }
+        }
+
+        const liveText = (finalText || interimText).trim();
+        if (liveText) {
+          setInterimTranscript(liveText);
+          latestInterimRef.current = liveText;
+        }
+
+        if (finalText.trim()) {
+          settledWithResult = true;
+          recognitionRef.current = null;
           setIsListening(false);
-          void executeVoiceCommand(resultText);
+          setMicState("idle");
+          setInterimTranscript("");
+          setMicStatusMessage("");
+          void executeVoiceCommand(finalText.trim());
         }
       };
 
       recognition.onerror = (event: any) => {
-        const code = event?.error || "";
-        if (
-          code === "not-allowed" ||
-          code === "service-not-allowed" ||
-          code === "audio-capture" ||
-          code === "network"
-        ) {
-          // Keep visual input-ready mode active so users can use quick/typed commands or tap Listening to stop
-          fallbackCaptureActive = true;
-          setIsListening(true);
-          toast.info("Microphone unavailable here — listening standby active for quick or typed commands.");
-        } else {
-          setIsListening(false);
+        const classification = classifySpeechError(event?.error);
+        recognitionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript("");
+
+        if (classification.shouldFallbackToGemini) {
+          switchedToFallback = true;
+          saveEnhancedMicMode(true);
+          setEnhancedMicModeState(true);
+          void startGeminiVoiceRecording(activeLocale, classification.message);
+          return;
+        }
+
+        setMicState(classification.nextMicState);
+        setMicStatusMessage(classification.message);
+        if (classification.message) {
+          toast.info(classification.message);
         }
       };
 
       recognition.onend = () => {
-        if (!fallbackCaptureActive) {
-          setIsListening(false);
+        if (switchedToFallback) return;
+        recognitionRef.current = null;
+        setIsListening(false);
+        const fallbackInterim = latestInterimRef.current.trim();
+        latestInterimRef.current = "";
+        setInterimTranscript("");
+
+        if (!settledWithResult && fallbackInterim) {
+          settledWithResult = true;
+          setMicState("idle");
+          setMicStatusMessage("");
+          void executeVoiceCommand(fallbackInterim);
+          return;
         }
+
+        setMicState((prev) => (prev === "blocked" ? "blocked" : "idle"));
       };
 
       recognitionRef.current = recognition;
       setIsListening(true);
+      setMicState("listening");
       recognition.start();
-    } catch {
-      setIsListening(true);
+    } catch (err: any) {
+      recognitionRef.current = null;
+      setIsListening(false);
+      const classification = classifySpeechError(err?.name || err?.message);
+      if (classification.shouldFallbackToGemini) {
+        saveEnhancedMicMode(true);
+        setEnhancedMicModeState(true);
+        void startGeminiVoiceRecording(activeLocale, classification.message);
+        return;
+      }
+      setMicState(classification.nextMicState);
+      setMicStatusMessage(classification.message);
+      if (classification.message) {
+        toast.info(classification.message);
+      }
     }
-  }, [appendTranscript, executeVoiceCommand, stopListening]);
+  }, [
+    appendTranscript,
+    cancelListening,
+    enhancedMicModeState,
+    executeVoiceCommand,
+    startGeminiVoiceRecording,
+    voiceLocaleState,
+  ]);
 
-  // Clean up speech recognition & speech timer on unmount
+  // Clean up speech recognition, MediaRecorder tracks & speech timer on unmount
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
         try {
-          recognitionRef.current.stop();
+          recognitionRef.current.abort();
         } catch {
           // ignore
         }
+        recognitionRef.current = null;
+      }
+      if (recorderRef.current) {
+        recorderRef.current.cancel();
+        recorderRef.current = null;
       }
       if (speakFallbackTimerRef.current) {
         window.clearTimeout(speakFallbackTimerRef.current);
@@ -808,6 +1072,12 @@ export function AccessibilityProvider({
     showOnboardingPrompt,
     isListening,
     isSpeaking,
+    micState,
+    voiceLocale: voiceLocaleState,
+    enhancedMicMode: enhancedMicModeState,
+    interimTranscript,
+    micStatusMessage,
+    activeMicStream,
     lastVoiceTranscript,
     speechSupported,
     transcript,
@@ -823,6 +1093,8 @@ export function AccessibilityProvider({
     updatePreferences,
     toggleVoiceMode,
     toggleVisualFirstMode,
+    setVoiceLocale,
+    setEnhancedMicMode,
     addDevice,
     removeDevice,
     toggleDeviceSync,
@@ -834,6 +1106,7 @@ export function AccessibilityProvider({
     clearTranscript: () => setTranscript([]),
     startListening,
     stopListening,
+    cancelListening,
     executeVoiceCommand,
   };
 

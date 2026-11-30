@@ -65,6 +65,7 @@ export function AdminAwarenessHub() {
   const [newThumbPath, setNewThumbPath] = useState<string>(
     AWARENESS_THUMBNAIL_OPTIONS[0].catalogPath
   );
+  const [newYoutubeEmbedId, setNewYoutubeEmbedId] = useState("");
   const [newLanguages, setNewLanguages] = useState<AwarenessLanguageCode[]>([
     "en",
     "hi",
@@ -101,7 +102,7 @@ export function AdminAwarenessHub() {
       saveAwarenessVideos(next);
       return next;
     });
-    const nextLabel = video.published ? "Draft (hidden from patients)" : "Published (live in Patient Portal)";
+    const nextLabel = video.published ? "Draft (hidden from users)" : "Published (live in User Portal)";
     toast.success(`"${video.title}" set to ${nextLabel}.`);
   };
 
@@ -129,6 +130,7 @@ export function AdminAwarenessHub() {
       medicalSource: newMedicalSource,
       languages: newLanguages,
       thumbnailUrl: newThumbPath,
+      youtubeEmbedId: newYoutubeEmbedId,
       published: newPublished,
     });
     setVideos((prev) => {
@@ -142,6 +144,7 @@ export function AdminAwarenessHub() {
     setNewTitle("");
     setNewDescription("");
     setNewDurationMins("4");
+    setNewYoutubeEmbedId("");
     setShowAddModal(false);
   };
 
@@ -394,13 +397,15 @@ export function AdminAwarenessHub() {
                   </p>
 
                   <div className="text-[11px] text-slate-500 pt-1 space-y-1">
-                    <div className="flex items-center gap-1.5 truncate">
+                    <div className="flex items-center gap-1.5 truncate text-slate-700 font-medium">
                       <ShieldCheck
                         size={12}
                         className="text-teal-700 shrink-0"
                         aria-hidden="true"
                       />
-                      <span className="truncate">{video.medicalSource}</span>
+                      <span className="truncate">
+                        {video.clinicalInstructor || video.medicalSource}
+                      </span>
                     </div>
                     <div>
                       Languages:{" "}
@@ -597,6 +602,20 @@ export function AdminAwarenessHub() {
                   </div>
 
                   <div className="sm:col-span-2 space-y-1.5">
+                    <Label htmlFor="aw-embed-id" className="text-xs font-semibold text-slate-800">
+                      In-App Embedded Video ID (Optional · Plays Inline via Privacy-Enhanced Player)
+                    </Label>
+                    <Input
+                      id="aw-embed-id"
+                      data-testid="add-video-embed-input"
+                      value={newYoutubeEmbedId}
+                      onChange={(e) => setNewYoutubeEmbedId(e.target.value)}
+                      placeholder="e.g. hblmFtbyYKQ (11-character video ID — plays strictly in-app)"
+                      className="font-mono text-xs"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-1.5">
                     <Label htmlFor="aw-desc" className="text-xs font-semibold text-slate-800">
                       Clinical Summary & Learning Goal *
                     </Label>
@@ -606,7 +625,7 @@ export function AdminAwarenessHub() {
                       rows={3}
                       value={newDescription}
                       onChange={(e) => setNewDescription(e.target.value)}
-                      placeholder="Summarize what patients, families, or responders will learn in this video..."
+                      placeholder="Summarize what users, families, or responders will learn in this video..."
                       required
                     />
                   </div>
@@ -648,7 +667,7 @@ export function AdminAwarenessHub() {
                       className="rounded border-slate-300 text-teal-700 focus:ring-teal-700"
                     />
                     <label htmlFor="aw-published" className="text-xs font-medium text-slate-700">
-                      Publish immediately to Patient Portal Awareness Library
+                      Publish immediately to User Portal Awareness Library
                     </label>
                   </div>
                 </div>
@@ -758,7 +777,7 @@ export function AdminAwarenessHub() {
         onSuccess={handleCompleteAdvisory}
         actionTitle="Authorize Emergency Health Advisory"
         actionDescription={`Broadcast regional advisory: "${advisoryTitle}"`}
-        targetEntity="Regional Patient & Hospital Portals"
+        targetEntity="Regional User & Hospital Portals"
       />
     </div>
   );

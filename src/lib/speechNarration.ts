@@ -6,7 +6,8 @@ export type ClinicalSceneType =
   | "deaf_triage"
   | "cpr_guide"
   | "organ_donation"
-  | "vitals_bp";
+  | "vitals_bp"
+  | "syrup_dosing";
 
 export interface VoiceLike {
   name: string;
@@ -125,6 +126,14 @@ export function inferClinicalSceneType(video: {
 }): ClinicalSceneType {
   const hay = `${video.id} ${video.title} ${video.category}`.toLowerCase();
   if (
+    hay.includes("syrup") ||
+    hay.includes("ml dosing") ||
+    hay.includes("oral suspension") ||
+    hay.includes("dosage")
+  ) {
+    return "syrup_dosing";
+  }
+  if (
     hay.includes("blood pressure") ||
     hay.includes("bp ") ||
     hay.includes("oximeter") ||
@@ -142,7 +151,7 @@ export function inferClinicalSceneType(video: {
   if (hay.includes("deaf") || hay.includes("pager") || hay.includes("hard-of-hearing")) {
     return "deaf_triage";
   }
-  if (hay.includes("cpr") || hay.includes("first aid") || hay.includes("blind")) {
+  if (hay.includes("cpr") || hay.includes("choking") || hay.includes("first aid") || hay.includes("blind")) {
     return "cpr_guide";
   }
   if (hay.includes("organ") || hay.includes("donor") || hay.includes("transplant")) {

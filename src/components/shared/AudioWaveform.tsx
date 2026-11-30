@@ -13,6 +13,7 @@ export interface AudioWaveformProps {
   variant?: "compact" | "stage" | "modal";
   theme?: "dark" | "light";
   useMicrophone?: boolean;
+  mediaStream?: MediaStream | null;
   label?: string;
   className?: string;
   testId?: string;
@@ -47,6 +48,7 @@ export const AudioWaveform: React.FC<AudioWaveformProps> = ({
   variant = "compact",
   theme = "dark",
   useMicrophone = false,
+  mediaStream = null,
   label,
   className = "",
   testId,
@@ -63,41 +65,60 @@ export const AudioWaveform: React.FC<AudioWaveformProps> = ({
   const binsRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const phaseRef = useRef<number>(0);
 
-  // Optional real-time Web Audio API microphone capture when mode === "input"
+  // Optional real-time Web Audio API analysis: prefers an existing MediaStream so
+  // AudioWaveform never acquires a competing microphone lock alongside SpeechRecognition.
   useEffect(() => {
-    if (!active || mode !== "input" || !useMicrophone) {
+    const shouldAttachExisting = active && mode === "input" && Boolean(mediaStream);
+    const shouldAcquireOwn = active && mode === "input" && !mediaStream && useMicrophone;
+
+    if (!shouldAttachExisting && !shouldAcquireOwn) {
       analyserRef.current = null;
       binsRef.current = null;
       setLiveMicActive(false);
       return;
     }
 
-    if (
-      typeof window === "undefined" ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getUserMedia !== "function"
-    ) {
+    if (typeof window === "undefined") {
       setLiveMicActive(false);
       return;
     }
 
     let cancelled = false;
-    let stream: MediaStream | null = null;
+    let ownedStream: MediaStream | null = null;
     let audioCtx: AudioContext | null = null;
 
     const initMic = async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
+        let targetStream: MediaStream | null = mediaStream || null;
+
+        if (!targetStream) {
+          if (
+            !navigator.mediaDevices ||
+            typeof navigator.mediaDevices.getUserMedia !== "function"
+          ) {
+            setLiveMicActive(false);
+            return;
+          }
+          ownedStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          if (cancelled) {
+            ownedStream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          targetStream = ownedStream;
         }
+
         const AudioCtx =
-          window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!AudioCtx) return;
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx || !targetStream) return;
 
         audioCtx = new AudioCtx();
-        const source = audioCtx.createMediaStreamSource(stream);
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+        if (cancelled) return;
+
+        const source = audioCtx.createMediaStreamSource(targetStream);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 64;
         analyser.smoothingTimeConstant = 0.72;
@@ -107,7 +128,7 @@ export const AudioWaveform: React.FC<AudioWaveformProps> = ({
         binsRef.current = new Uint8Array(analyser.frequencyBinCount);
         setLiveMicActive(true);
       } catch {
-        // Gracefully fall back to reactive simulated waveform when mic permission is unavailable
+        // Gracefully fall back to reactive simulated waveform without disrupting SpeechRecognition
         analyserRef.current = null;
         binsRef.current = null;
         setLiveMicActive(false);
@@ -121,14 +142,20 @@ export const AudioWaveform: React.FC<AudioWaveformProps> = ({
       analyserRef.current = null;
       binsRef.current = null;
       setLiveMicActive(false);
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
+      if (ownedStream) {
+        ownedStream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // Ignore cleanup errors
+          }
+        });
       }
       if (audioCtx && audioCtx.state !== "closed") {
         void audioCtx.close().catch(() => {});
       }
     };
-  }, [active, mode, useMicrophone]);
+  }, [active, mode, useMicrophone, mediaStream]);
 
   // 30fps paced animation loop (respects reduced motion and stops completely when idle)
   useEffect(() => {

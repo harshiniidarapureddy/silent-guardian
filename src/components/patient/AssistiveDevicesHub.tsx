@@ -59,7 +59,6 @@ const CATEGORIES: Array<AssistiveTechCategory | "All"> = [
   "Hearing Support",
   "Hands-Free Control",
   "Mobility Aids",
-  "Vitals & Health Monitoring",
 ];
 
 function DeviceTypeIcon({
@@ -75,7 +74,7 @@ function DeviceTypeIcon({
   return <SlidersHorizontal size={size} aria-hidden="true" />;
 }
 
-export function AssistiveDevicesHub() {
+export function AssistiveDevicesHub({ embedded = false }: { embedded?: boolean } = {}) {
   const {
     devices,
     preferences,
@@ -87,7 +86,7 @@ export function AssistiveDevicesHub() {
 
   const [activeTab, setActiveTab] = useState<
     "connected" | "directory" | "vision_guide"
-  >("connected");
+  >(embedded ? "directory" : "connected");
   const [showAddForm, setShowAddForm] = useState(false);
   const [expandedTips, setExpandedTips] = useState<Record<string, boolean>>({});
 
@@ -227,18 +226,18 @@ export function AssistiveDevicesHub() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6" data-testid="assistive-devices-hub">
+    <div className={embedded ? "space-y-5" : "max-w-6xl mx-auto space-y-6"} data-testid="assistive-devices-hub">
       {/* Page Header */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">
-            Assistive Hardware & Sensory Support
+            Category 3 · Disability &amp; Assistive Aids (9 Verified Devices)
           </p>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-            Assistive Devices Hub
-          </h1>
+          <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            Special Devices &amp; Assistive Aids
+          </h2>
           <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
-            Pair and manage personal AI vision-assist glasses, bone-conduction audio specs, rechargeable hearing aids, and mobility switches so Care Preempt adapts alerts cleanly to your hardware.
+            Explore 9 specialized vision, hearing, communication, and mobility aids—including the interactive Envision AI Smart Vision Glasses guide—pair personal hardware, or view verified Where to Buy options.
           </p>
         </div>
 
@@ -406,9 +405,6 @@ export function AssistiveDevicesHub() {
                     </option>
                     <option value="mobility_sensory">
                       Mobility, Switch, or Bone-Conduction Aid
-                    </option>
-                    <option value="vitals_monitoring">
-                      Vitals &amp; Health Monitoring (BP, Oximeter, Glucometer, ECG)
                     </option>
                   </select>
                 </div>
@@ -806,7 +802,7 @@ export function AssistiveDevicesHub() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search glasses, BP monitor, oximeter, glucometer..."
+                placeholder="Search vision glasses, hearing aids, mobility cane..."
                 className="pl-9 rounded-xl border-slate-300 text-xs"
               />
             </div>

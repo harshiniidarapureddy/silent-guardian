@@ -32,15 +32,16 @@ import { api, getUser } from "../../lib/api";
 import { Profile } from "../../types";
 import { useAccessibility } from "../../context/AccessibilityContext";
 import { AccessibilitySettingsPanel } from "../accessibility/AccessibilitySettingsPanel";
-
-const ANIME_AVATARS = [
-  { id: "kenji", name: "Dr. Kenji (Medic)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04" },
-  { id: "sakura", name: "Sakura (Responder)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=SakuraMedic&hair=long02&eyes=variant06" },
-  { id: "ren", name: "Ren (Tactical Healer)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=RenHealer&hair=short03&eyes=variant02" },
-  { id: "yuki", name: "Yuki (Guardian)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=YukiGuardian&hair=long04&eyes=variant08" },
-  { id: "hiro", name: "Hiro (Emergency Lead)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=HiroEMT&hair=short02&eyes=variant01" },
-  { id: "mei", name: "Mei (Clinical Lead)", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=MeiClinical&hair=long01&eyes=variant03" },
-];
+import {
+  AnimatedAvatarGrid,
+  AvatarDisplay,
+} from "../shared/AnimatedAvatar";
+import {
+  buildAnimatedAvatarRef,
+  loadSelectedAvatarId,
+  parseAnimatedAvatarId,
+  saveSelectedAvatarId,
+} from "../../lib/animatedAvatars";
 
 export function PatientAccountManager() {
   const currentUser = getUser();
@@ -60,8 +61,11 @@ export function PatientAccountManager() {
   const [allergies, setAllergies] = useState("None known (Penicillin tested negative)");
   const [emergencyContact, setEmergencyContact] = useState("Sunita Sharma (Mother) · +91 98450 99887");
   const [twoFactorActive, setTwoFactorActive] = useState(true);
-  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState(
-    "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04"
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string>(() =>
+    loadSelectedAvatarId(currentUser?.id)
+  );
+  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>(() =>
+    buildAnimatedAvatarRef(loadSelectedAvatarId(currentUser?.id))
   );
 
   useEffect(() => {
@@ -73,7 +77,11 @@ export function PatientAccountManager() {
       setWillingToDonate(p.willing_to_donate ?? true);
       setLanguage(p.language || "en");
       setLocationCity(p.location || "Hyderabad, Telangana");
-      if (p.photo_url) setSelectedAvatarUrl(p.photo_url);
+      const persistedId = loadSelectedAvatarId(currentUser?.id);
+      const parsedFromProf = parseAnimatedAvatarId(p.photo_url);
+      const resolvedId = parsedFromProf || persistedId;
+      setSelectedAvatarId(resolvedId);
+      setSelectedAvatarUrl(buildAnimatedAvatarRef(resolvedId));
       setLoading(false);
     });
   }, [currentUser?.id]);
@@ -91,6 +99,7 @@ export function PatientAccountManager() {
     e.preventDefault();
     setSaving(true);
     try {
+      const avatarRef = buildAnimatedAvatarRef(selectedAvatarId);
       const updated: Partial<Profile> = {
         ...profile,
         preferred_name: preferredName,
@@ -98,12 +107,13 @@ export function PatientAccountManager() {
         willing_to_donate: willingToDonate,
         language,
         location: locationCity,
-        photo_url: selectedAvatarUrl,
+        photo_url: avatarRef,
       };
+      saveSelectedAvatarId(selectedAvatarId, currentUser?.id);
       await api.post("/profile", updated);
       setProfile(updated);
       window.dispatchEvent(new Event("profile-updated"));
-      toast.success("Account profile & clinical credentials updated successfully!");
+      toast.success("User profile & animated avatar updated successfully!");
     } catch {
       toast.error("Failed to update profile settings.");
     } finally {
@@ -160,14 +170,13 @@ export function PatientAccountManager() {
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-center gap-4">
             <div className="relative">
-              <img
-                src={selectedAvatarUrl}
-                alt="Avatar"
-                className="w-20 h-20 rounded-2xl bg-teal-50 border-2 border-teal-300 shadow-xl object-cover ring-4 ring-teal-500/20"
+              <AvatarDisplay
+                photoUrl={selectedAvatarUrl}
+                fallbackAvatarId={selectedAvatarId}
+                size="xl"
+                alt={preferredName || "User Avatar"}
+                showLiveDot
               />
-              <span className="absolute -bottom-1 -right-1 bg-emerald-500 text-white rounded-full p-1 border-2 border-slate-900">
-                <CheckCircle2 size={12} />
-              </span>
             </div>
 
             <div>
@@ -267,35 +276,26 @@ export function PatientAccountManager() {
             </p>
           </div>
 
-          {/* Anime Avatar Collection */}
+          {/* Persistent Animated Avatar Selector */}
           <div className="p-6 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <Camera size={15} className="text-teal-700" />
-                Select Anime Avatar
+                <Sparkles size={15} className="text-teal-700" />
+                Choose Your Animated Avatar
               </span>
-              <span className="text-[10px] text-slate-400 font-mono">Zero Stock Photos</span>
+              <span className="text-[10px] text-teal-700 font-semibold">Auto-Saved</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              {ANIME_AVATARS.map((av) => (
-                <button
-                  key={av.id}
-                  type="button"
-                  onClick={() => setSelectedAvatarUrl(av.url)}
-                  className={`p-2 rounded-2xl border transition-all flex flex-col items-center gap-1 cursor-pointer ${
-                    selectedAvatarUrl === av.url
-                      ? "border-teal-600 bg-teal-50/70 ring-2 ring-teal-500/20"
-                      : "border-slate-200 hover:border-slate-300 bg-white"
-                  }`}
-                >
-                  <img src={av.url} alt={av.name} className="w-12 h-12 rounded-xl object-cover bg-slate-50" />
-                  <span className="text-[10px] font-bold text-slate-700 text-center truncate w-full">
-                    {av.name.split(" ")[0]}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <AnimatedAvatarGrid
+              selectedAvatarId={selectedAvatarId}
+              compact
+              onSelect={(spec) => {
+                setSelectedAvatarId(spec.id);
+                setSelectedAvatarUrl(buildAnimatedAvatarRef(spec.id));
+                saveSelectedAvatarId(spec.id, currentUser?.id);
+                toast.success(`Animated avatar updated to ${spec.name}`);
+              }}
+            />
           </div>
         </div>
 

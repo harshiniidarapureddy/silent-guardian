@@ -46,12 +46,6 @@ const STATUS_FILTERS: Array<StockStatus | "All"> = [
   "Out of Stock",
 ];
 
-const CATEGORY_FILTERS: Array<HospitalDeviceCategory | "All"> = [
-  "All",
-  "Accessibility & Sensory",
-  "Vitals & Health Monitoring",
-];
-
 function StatusIndicator({ status }: { status: StockStatus }) {
   if (status === "Out of Stock") {
     return (
@@ -81,7 +75,6 @@ export function HospitalSpecialDevicesTab() {
   const [devices, setDevices] = useState<HospitalSpecialDevice[]>(() =>
     loadHospitalSpecialDevices()
   );
-  const [categoryFilter, setCategoryFilter] = useState<HospitalDeviceCategory | "All">("All");
   const [statusFilter, setStatusFilter] = useState<StockStatus | "All">("All");
   const [search, setSearch] = useState("");
   const [buyGuide, setBuyGuide] = useState<WhereToBuyGuide | null>(null);
@@ -117,7 +110,7 @@ export function HospitalSpecialDevicesTab() {
     }
     updateDevices((prev) => assignHospitalDeviceUnit(prev, device.id));
     toast.success(
-      `Assigned 1 unit of ${device.name} to patient (${avail - 1} available).`
+      `Assigned 1 unit of ${device.name} to User (${avail - 1} available).`
     );
   };
 
@@ -150,19 +143,17 @@ export function HospitalSpecialDevicesTab() {
   const filteredDevices = useMemo(() => {
     const q = search.trim().toLowerCase();
     return devices.filter((d) => {
-      const cat = d.category || "Accessibility & Sensory";
-      if (categoryFilter !== "All" && cat !== categoryFilter) return false;
       const avail = computeAvailableUnits(d);
       const st = computeStockStatus(avail, d.lowStockThreshold);
       if (statusFilter !== "All" && st !== statusFilter) return false;
       if (q) {
         const hay =
-          `${d.name} ${d.targetGroup} ${d.wardLocation} ${d.clinicalUse} ${cat}`.toLowerCase();
+          `${d.name} ${d.targetGroup} ${d.wardLocation} ${d.clinicalUse}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [devices, categoryFilter, statusFilter, search]);
+  }, [devices, statusFilter, search]);
 
   return (
     <div className="space-y-6" data-testid="hospital-special-devices-tab">
@@ -170,13 +161,13 @@ export function HospitalSpecialDevicesTab() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">
-            Inclusive Ward Equipment & Essential Vitals Inventory
+            Inclusive Ward Equipment &amp; Disability Aids Inventory
           </p>
           <h2 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
-            Special Devices & Live Stock
+            Special Assistive Devices &amp; Live Stock
           </h2>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-            Track hospital-owned assistive hardware and essential vitals monitoring devices—assign sanitized units at intake, adjust live stock, or restock from verified biomedical suppliers.
+            Strictly dedicated to hospital-owned disability &amp; sensory assistive aids (vision glasses, hearing aids, ward pagers, voice switches). Manage BP/SpO2/ECG monitors separately under Medicines &amp; Machines.
           </p>
         </div>
 
@@ -202,7 +193,7 @@ export function HospitalSpecialDevicesTab() {
             {summary.totalUnits}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Across {devices.length} assistive &amp; vitals device types
+            Across {devices.length} disability &amp; sensory aid types
           </div>
         </div>
 
@@ -220,7 +211,7 @@ export function HospitalSpecialDevicesTab() {
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-5">
-          <div className="text-xs font-semibold text-slate-500">Assigned to Patients</div>
+          <div className="text-xs font-semibold text-slate-500">Assigned to Users</div>
           <div
             data-testid="hsd-kpi-assigned"
             className="mt-1.5 font-display text-3xl font-bold text-teal-800 tabular-nums"
@@ -249,49 +240,9 @@ export function HospitalSpecialDevicesTab() {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Filter special devices by category"
-          >
-            {CATEGORY_FILTERS.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategoryFilter(cat)}
-                aria-pressed={categoryFilter === cat}
-                data-testid={`hsd-cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
-                  categoryFilter === cat
-                    ? "bg-teal-700 text-white border-teal-700"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {cat === "All" ? `All Devices (${devices.length})` : cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative w-full lg:w-80">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search device, BP monitor, oximeter, ward..."
-              className="pl-9 h-9 text-xs rounded-xl border-slate-300"
-            />
-          </div>
-        </div>
-
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div
-          className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100"
+          className="flex flex-wrap items-center gap-2"
           role="group"
           aria-label="Filter special devices by stock status"
         >
@@ -315,6 +266,21 @@ export function HospitalSpecialDevicesTab() {
             </button>
           ))}
         </div>
+
+        <div className="relative w-full lg:w-80">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search vision glasses, hearing aids, pagers..."
+            className="pl-9 h-9 text-xs rounded-xl border-slate-300"
+          />
+        </div>
       </div>
 
       {/* Live Stock Inventory Table */}
@@ -323,10 +289,10 @@ export function HospitalSpecialDevicesTab() {
           <Table>
             <TableHeader>
               <TableRow className="bg-slate-50/80">
-                <TableHead className="px-4">Special &amp; Medical Device</TableHead>
+                <TableHead className="px-4">Disability &amp; Assistive Device</TableHead>
                 <TableHead className="px-3 text-right">Total</TableHead>
                 <TableHead className="px-3 text-right">Available</TableHead>
-                <TableHead className="px-3 text-right">Assigned</TableHead>
+                <TableHead className="px-3 text-right">Assigned to Users</TableHead>
                 <TableHead className="px-3">Status</TableHead>
                 <TableHead className="px-3 text-center">Adjust Stock</TableHead>
                 <TableHead className="px-4 text-right">Ward Actions</TableHead>

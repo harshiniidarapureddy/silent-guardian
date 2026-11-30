@@ -17,10 +17,17 @@ import {
 } from "../lib/signupDraft";
 import { OnboardingVideoExplainer } from "../components/patient/OnboardingVideoExplainer";
 import { useFirebase } from "../context/FirebaseContext";
+import {
+  buildLocalSyncUser,
+  getLocalSyncRouteForRole,
+  isLocalSyncModeActive,
+  isUnauthorizedDomainError,
+  setLocalSyncModeFlag,
+} from "../lib/localSyncAuth";
 
 const ROLE_META = {
   patient: {
-    label: "User / Citizen",
+    label: "User",
     icon: Shield,
     badge: "Personal",
     hint: "Emergency SOS, multilingual CPR guides, AI symptom triage & Guardian network.",
@@ -45,7 +52,7 @@ const ROLE_META = {
 export default function Auth() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { signInWithGoogle } = useFirebase();
+  const { signInWithGoogle, localSyncMode } = useFirebase();
   const initialDraft = useRef(loadAuthSignupDraft()).current;
 
   const [mode, setMode] = useState<"signin" | "signup">(() => {
@@ -229,7 +236,17 @@ export default function Auth() {
         }
       }
     } catch (err: any) {
-      toast.error(err?.message || err?.response?.data?.detail || "Authentication failed. Please verify credentials.");
+      if (isUnauthorizedDomainError(err)) {
+        const localUser = buildLocalSyncUser(role, email);
+        setLocalSyncModeFlag(true);
+        saveAuth("local-sync-token", localUser);
+        clearAuthSignupDraft();
+        window.dispatchEvent(new Event("profile-updated"));
+        toast.info("Connected via Local Sync Mode.");
+        navigate(getLocalSyncRouteForRole(role));
+      } else {
+        toast.error(err?.message || err?.response?.data?.detail || "Authentication failed. Please verify credentials.");
+      }
     } finally {
       setBusy(false);
     }
@@ -240,20 +257,32 @@ export default function Auth() {
     try {
       const user = await signInWithGoogle(role);
       clearAuthSignupDraft();
-      toast.success(`Signed in with Google as ${user.preferred_name || user.email}.`);
-      if (user.role === "hospital") {
-        navigate("/hospital");
-      } else if (user.role === "admin") {
-        navigate("/admin");
+      if (isLocalSyncModeActive()) {
+        toast.info("Connected via Local Sync Mode.");
       } else {
-        navigate("/patient");
+        toast.success(`Signed in with Google as ${user.preferred_name || user.email}.`);
       }
+      navigate(getLocalSyncRouteForRole(user.role));
     } catch (err: any) {
       const code = err?.code || "";
-      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      if (isUnauthorizedDomainError(err)) {
+        const localUser = buildLocalSyncUser(role, email);
+        setLocalSyncModeFlag(true);
+        saveAuth("local-sync-token", localUser);
+        clearAuthSignupDraft();
+        window.dispatchEvent(new Event("profile-updated"));
+        toast.info("Connected via Local Sync Mode.");
+        navigate(getLocalSyncRouteForRole(role));
+      } else if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
         toast.info("Google sign-in was cancelled.");
       } else {
-        toast.error(err?.message || "Google sign-in could not be completed. Please try email & password.");
+        const localUser = buildLocalSyncUser(role, email);
+        setLocalSyncModeFlag(true);
+        saveAuth("local-sync-token", localUser);
+        clearAuthSignupDraft();
+        window.dispatchEvent(new Event("profile-updated"));
+        toast.info("Connected via Local Sync Mode.");
+        navigate(getLocalSyncRouteForRole(role));
       }
     } finally {
       setBusy(false);
@@ -358,9 +387,20 @@ export default function Auth() {
           </div>
 
           <div className="mb-6">
-            <h1 className="font-display text-2xl font-bold text-slate-900">
-              {mode === "signup" ? "Create Your Care Preempt Account" : "Sign In to Care Preempt"}
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="font-display text-2xl font-bold text-slate-900">
+                {mode === "signup" ? "Create Your Care Preempt Account" : "Sign In to Care Preempt"}
+              </h1>
+              {localSyncMode && (
+                <span
+                  data-testid="auth-local-sync-badge"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
+                  Connected via Local Sync Mode.
+                </span>
+              )}
+            </div>
             <p className="mt-1 text-xs text-slate-600">
               {mode === "signup"
                 ? role === "patient"

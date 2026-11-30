@@ -20,16 +20,47 @@ import { api, API } from "../lib/api";
 import { generate500Hospitals, generate510Medicines, MULTILINGUAL_VIDEO_GUIDES, VideoAwarenessGuide, generate500BloodDonors, generate500Doctors } from "../lib/dataGenerator";
 import { Hospital, Medicine, SOSAlert, BloodRequest, BloodDonor, Profile, Doctor, GuardianAlert } from "../types";
 import { playChime, checkMicrophonePermissionState, LiveAudioAnalyzer } from "../lib/audioManager";
+import {
+  VOICE_LANGUAGES,
+  VOICE_PREFS_EVENT,
+  cancelActiveSpeechOutput,
+  classifySpeechError,
+  getVoiceLanguageOption,
+  loadEnhancedMicMode,
+  loadPreferredVoiceLocale,
+  resolveSpeechLocale,
+  saveEnhancedMicMode,
+  savePreferredVoiceLocale,
+  transitionTriageMicState,
+  type TriageMicState,
+} from "../lib/multilingualSpeech";
+import { GeminiAudioRecorderController } from "../lib/voiceRecorderClient";
 import { MicPermissionModal } from "../components/triage/MicPermissionModal";
 import { AudioWaveformVisualizer } from "../components/triage/AudioWaveformVisualizer";
 import { PhotoUploadModal } from "../components/patient/PhotoUploadModal";
 import { CatalogPagination } from "../components/ui/CatalogPagination";
 import { MultilingualVideoPlayer } from "../components/patient/MultilingualVideoPlayer";
 import { WearablesManager } from "../components/patient/WearablesManager";
-import { AssistiveDevicesHub } from "../components/patient/AssistiveDevicesHub";
 import { OrganDonationRegistry } from "../components/patient/OrganDonationRegistry";
 import { PatientAccountManager } from "../components/patient/PatientAccountManager";
 import { PatientAwarenessHub } from "../components/patient/PatientAwarenessHub";
+import { MedicinesAndMachinesHub } from "../components/patient/MedicinesAndMachinesHub";
+import {
+  AvatarDisplay,
+  AnimatedAvatarSelectorModal,
+} from "../components/shared/AnimatedAvatar";
+import {
+  loadSelectedAvatarId,
+  saveSelectedAvatarId,
+  buildAnimatedAvatarRef,
+  type AnimatedAvatarSpec,
+} from "../lib/animatedAvatars";
+import {
+  getHospitalFacilityVisual,
+  getHospitalPhotoForTab,
+  getHospitalFallbackVisual,
+  HOSPITAL_INTERIOR_VISUALS,
+} from "../lib/hospitalImages";
 import { useAccessibility } from "../context/AccessibilityContext";
 import { useFirebase } from "../context/FirebaseContext";
 import { AudioWaveform } from "../components/shared/AudioWaveform";
@@ -40,12 +71,21 @@ import {
   type TriageLangCode,
   type TriageSeverityLevel,
 } from "../lib/firestoreSync";
+import defaultPatientAvatar from "../assets/images/avatar_patient_male_1795617462037.jpg";
+import { resolveRealAssetUrl } from "../components/shared/realAssetResolver";
+
+function resolvePatientPortrait(url?: string | null): string {
+  if (!url || url.includes("dicebear.com") || url.includes("unsplash.com")) {
+    return defaultPatientAvatar;
+  }
+  return resolveRealAssetUrl(url, defaultPatientAvatar);
+}
 
 const NAV: NavItem[] = [
   { key: "overview", to: "/patient", label: "Overview", icon: Activity, exact: true },
+  { key: "medicine", to: "/patient/medicine", label: "Medicines & Machines", icon: Pill },
   { key: "vitals", to: "/patient/vitals", label: "Vitals & Wearables", icon: HeartPulse },
   { key: "triage", to: "/patient/triage", label: "AI Triage", icon: MessageCircle },
-  { key: "devices", to: "/patient/devices", label: "Assistive Devices", icon: Glasses },
   { key: "organ-donation", to: "/patient/organ-donation", label: "Organ Donation", icon: HeartHandshake },
   { key: "guardians", to: "/patient/guardians", label: "Guardian Network (10+)", icon: ShieldAlert },
   { key: "doctors", to: "/patient/doctors", label: "Doctors Directory", icon: Users },
@@ -53,8 +93,7 @@ const NAV: NavItem[] = [
   { key: "awareness", to: "/patient/awareness", label: "Video Awareness", icon: Globe },
   { key: "blood", to: "/patient/blood", label: "Blood Network", icon: Heart },
   { key: "alerts", to: "/patient/alerts", label: "Alerts & SOS", icon: Siren },
-  { key: "medicine", to: "/patient/medicine", label: "Medicine Guide (500+)", icon: Pill },
-  { key: "profile", to: "/patient/profile", label: "Profile & Accessibility", icon: SlidersHorizontal },
+  { key: "profile", to: "/patient/profile", label: "User Profile & Accessibility", icon: SlidersHorizontal },
 ];
 
 const sevClass = (s: string) => ({
@@ -72,12 +111,26 @@ function Overview() {
   const [alerts, setAlerts] = useState<SOSAlert[]>([]);
   const [guardianAlerts, setGuardianAlerts] = useState<GuardianAlert[]>([]);
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string>(() =>
+    loadSelectedAvatarId()
+  );
 
   useEffect(() => {
-    api.get<Partial<Profile>>("/profile").then(r => setProfile(r.data || {}));
+    const syncIdentity = () => {
+      api.get<Partial<Profile>>("/profile").then(r => setProfile(r.data || {}));
+      setSelectedAvatarId(loadSelectedAvatarId());
+    };
+    syncIdentity();
     api.get("/patients/stats").then(r => setStats(r.data || {}));
     api.get<SOSAlert[]>("/alerts").then(r => setAlerts((r.data || []).slice(0, 4)));
     api.get<GuardianAlert[]>("/guardian-alerts").then(r => setGuardianAlerts(r.data || []));
+    window.addEventListener("avatar-updated", syncIdentity);
+    window.addEventListener("profile-updated", syncIdentity);
+    return () => {
+      window.removeEventListener("avatar-updated", syncIdentity);
+      window.removeEventListener("profile-updated", syncIdentity);
+    };
   }, []);
 
   const handleSavePhoto = async (newUrl: string) => {
@@ -85,10 +138,25 @@ function Overview() {
     setProfile(updated);
     await api.post("/profile", updated);
     window.dispatchEvent(new Event("profile-updated"));
-    toast.success("User avatar updated successfully!");
+    toast.success("User photo updated successfully!");
+  };
+
+  const handleSelectAnimatedAvatar = async (spec: AnimatedAvatarSpec) => {
+    saveSelectedAvatarId(spec.id);
+    setSelectedAvatarId(spec.id);
+    const avatarRef = buildAnimatedAvatarRef(spec.id);
+    const updated = { ...profile, photo_url: avatarRef };
+    setProfile(updated);
+    await api.post("/profile", updated);
+    window.dispatchEvent(new Event("profile-updated"));
+    toast.success(`${spec.name} avatar updated and persisted across your portal!`);
   };
 
   const criticalGuardians = guardianAlerts.filter(a => a.severity === 'critical' || a.severity === 'high');
+
+  const activeSosAlert = alerts.find((a) => a.status !== "resolved") || null;
+  const primaryGuardianAlert = criticalGuardians[0] || guardianAlerts[0] || null;
+  const portraitSrc = resolvePatientPortrait(profile.photo_url);
 
   return (
     <div className="space-y-6">
@@ -120,7 +188,7 @@ function Overview() {
               className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-teal-600 flex items-start gap-2.5"
             >
               <span className="w-6 h-6 rounded-full bg-teal-700 text-white font-mono font-bold flex items-center justify-center flex-shrink-0">2</span>
-              <span><strong className="text-slate-900 block">Verify Assistive Devices</strong>Check smart glasses & hearing aid pairing and battery.</span>
+              <span><strong className="text-slate-900 block">Verify Assistive Devices</strong>Check smart glasses &amp; hearing aid pairing and battery.</span>
             </Link>
             <Link
               to="/patient/organ-donation"
@@ -133,188 +201,135 @@ function Overview() {
         </section>
       )}
 
-      {/* High-Tech Animated Guardian Shield Radar & Alert Ticker */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 text-white border border-purple-500/30 shadow-lg relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 z-10">
-          <div className="relative flex items-center justify-center w-12 h-12 rounded-xl bg-purple-500/20 border border-purple-400/40 shadow-inner flex-shrink-0">
-            <Radio className="w-6 h-6 text-purple-300 animate-pulse" />
-            <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500"></span>
-            </span>
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-widest text-purple-200">
-                Live Family Guardian Net
+      {/* Main Clinical Patient Command Hero */}
+      <div className="rounded-2xl bg-slate-900 text-white p-6 sm:p-8 border border-slate-800 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+          <div className="max-w-2xl space-y-4">
+            <div className="flex items-center gap-3 flex-wrap text-xs">
+              <span className="uppercase tracking-[0.16em] font-semibold text-teal-400">
+                User Safety Command
               </span>
-              <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold">
-                10 Guardians Active
-              </span>
-            </div>
-            <div className="text-sm font-semibold text-slate-100 flex items-center gap-2 mt-0.5">
-              <span>🚨 Live Alert: <strong>Mother Sunita</strong> (Chest Discomfort · Guardian Notified)</span>
-              <span className="text-slate-400 hidden sm:inline">|</span>
-              <span className="text-purple-300 text-xs hidden sm:inline">Instant SMS & GPS Telemetry connected</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 z-10">
-          <Link to="/patient/guardians">
-            <Button size="sm" className="bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-600 hover:to-pink-700 text-white font-bold text-xs rounded-xl shadow-md">
-              <ShieldAlert size={14} className="mr-1.5" />
-              View Guardian Feed ({guardianAlerts.length})
-            </Button>
-          </Link>
-        </div>
-
-        {/* Ambient Animated Radar Background Sweep */}
-        <div className="absolute -right-8 -bottom-8 w-48 h-48 bg-purple-500/10 rounded-full blur-2xl pointer-events-none" />
-      </div>
-
-      {/* Main Hero Banner with Anime Healer Companion & Heartbeat Wave */}
-      <div className="rounded-3xl bg-gradient-to-br from-teal-800 via-teal-700 to-emerald-800 text-white p-6 sm:p-8 relative overflow-hidden shadow-xl border border-teal-600/30">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="max-w-xl">
-            <div className="flex items-center gap-3">
-              <span className="text-xs uppercase tracking-[0.2em] font-extrabold text-teal-200 flex items-center gap-1.5">
-                <Sparkles size={14} className="text-yellow-300 animate-spin" />
-                Hi {profile.preferred_name || "User"}, I'm your AI Healthcare Guardian
-              </span>
-              <span className="text-[10px] bg-teal-900/90 border border-teal-400/40 px-2.5 py-0.5 rounded-full font-mono font-bold">
-                ID: SG-USR-{profile.preferred_name ? '942' : '101'}
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span className="font-mono text-slate-300 tabular-nums">
+                Health ID: CP-USR-{profile.preferred_name ? "942" : "101"}
               </span>
             </div>
 
-            <h2 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight">
-              How are you and your family feeling today?
-            </h2>
-            <p className="mt-2 text-teal-50/90 text-sm leading-relaxed">
-              Describe symptoms in your preferred language (English, Hindi, Telugu, Tamil, Bengali, Spanish). When urgent, our AI instantly alerts your family guardians with live clinical telemetry, directs you to the nearest emergency beds, and prescribes verified quick-delivery medications.
-            </p>
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                Welcome back, {profile.preferred_name || "User"}. How can we protect your care today?
+              </h2>
+              <p className="mt-2.5 text-slate-300 text-sm leading-relaxed">
+                Start a structured multilingual symptom triage, review live wearable vitals, coordinate nearby emergency beds, or dispatch immediate guardian and 108 EMS support.
+              </p>
+            </div>
 
-            {/* Animated Cardiogram ECG Heartbeat Waveform GIF / SVG */}
-            <div className="mt-4 p-2.5 rounded-xl bg-black/20 border border-white/15 backdrop-blur-sm flex items-center gap-3 max-w-md">
-              <div className="relative w-8 h-8 rounded-lg bg-teal-500/30 flex items-center justify-center flex-shrink-0">
-                <HeartPulse className="w-5 h-5 text-red-400 animate-pulse" />
+            {/* Crisp Clinical Vitals Telemetry Bar */}
+            <div className="rounded-xl bg-slate-800/75 border border-slate-700/80 px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <div className="text-[11px] text-slate-400 font-medium">Resting Pulse</div>
+                <div className="font-mono font-semibold text-white mt-0.5 tabular-nums">72 BPM</div>
               </div>
-              <div className="flex-1 overflow-hidden">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-teal-100 mb-0.5">
-                  <span>Continuous Vitals Pulse Monitor</span>
-                  <span className="text-emerald-300 font-mono">72 BPM · NORMAL</span>
-                </div>
-                <div className="w-full h-4 relative flex items-center overflow-hidden">
-                  <svg className="w-full h-full text-emerald-400" viewBox="0 0 200 20" fill="none" preserveAspectRatio="none">
-                    <path
-                      d="M 0 10 L 30 10 L 40 10 L 45 3 L 50 17 L 55 6 L 60 14 L 65 10 L 90 10 L 100 10 L 105 3 L 110 17 L 115 6 L 120 14 L 125 10 L 150 10 L 160 10 L 165 3 L 170 17 L 175 6 L 180 14 L 185 10 L 200 10"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="animate-pulse"
-                    />
-                  </svg>
+              <div>
+                <div className="text-[11px] text-slate-400 font-medium">Blood Oxygen</div>
+                <div className="font-mono font-semibold text-emerald-400 mt-0.5 tabular-nums">98% SpO2</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400 font-medium">Blood Pressure</div>
+                <div className="font-mono font-semibold text-white mt-0.5 tabular-nums">118/76 mmHg</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400 font-medium">Guardian Coverage</div>
+                <div className="font-mono font-semibold text-teal-300 mt-0.5 tabular-nums">
+                  {guardianAlerts.length} Linked
                 </div>
               </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/patient/vitals">
-                <Button className="rounded-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold shadow-md hover:scale-105 transition-all">
-                  <HeartPulse size={16} className="mr-2" />
-                  Live Vitals & Wearables
-                </Button>
-              </Link>
+            {/* Disciplined Primary + Secondary Actions */}
+            <div className="pt-1 flex flex-wrap items-center gap-3">
               <Link to="/patient/triage">
-                <Button className="rounded-full bg-white text-teal-900 hover:bg-teal-50 font-bold shadow-md hover:scale-105 transition-all">
-                  <MessageCircle size={16} className="mr-2 text-teal-700" />
-                  Multilingual AI Triage
+                <Button className="rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold h-10 px-5">
+                  <MessageCircle size={16} className="mr-2" aria-hidden="true" />
+                  Start AI Triage
                 </Button>
               </Link>
-              <Link to="/patient/guardians">
-                <Button className="rounded-full bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-md hover:scale-105 transition-all">
-                  <ShieldAlert size={16} className="mr-2" />
-                  Guardian Alerts (10+)
-                </Button>
-              </Link>
-              <Link to="/patient/hospitals">
-                <Button className="rounded-full bg-teal-900/80 text-white hover:bg-teal-950 font-semibold shadow-sm border border-teal-500/40">
-                  <HospitalIcon size={16} className="mr-2" />
-                  Hospitals (500+)
+              <Link to="/patient/vitals">
+                <Button className="rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 font-semibold h-10 px-4">
+                  <HeartPulse size={16} className="mr-2 text-teal-400" aria-hidden="true" />
+                  Live Vitals &amp; Wearables
                 </Button>
               </Link>
               <Link to="/patient/alerts">
-                <Button className="rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold shadow-md">
-                  <Siren size={16} className="mr-2" />
+                <Button variant="destructive" className="rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold h-10 px-4">
+                  <Siren size={16} className="mr-2" aria-hidden="true" />
                   Emergency SOS
                 </Button>
               </Link>
             </div>
           </div>
 
-          {/* Interactive User Digital Identity Card with Anime Avatar */}
-          <div className="flex-shrink-0 bg-white/10 backdrop-blur-md border border-white/25 p-5 rounded-3xl flex flex-col items-center text-center max-w-xs w-full shadow-2xl relative">
-            <div className="relative group">
-              <img
-                src={profile.photo_url || "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04"}
-                alt="User Profile"
-                className="w-24 h-24 rounded-2xl object-cover border-2 border-white/80 shadow-xl ring-4 ring-purple-500/30 bg-purple-50"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04";
-                }}
+          {/* Digital Health Identity Card */}
+          <div className="flex-shrink-0 bg-slate-800/70 border border-slate-700/80 p-5 rounded-2xl flex flex-col items-center text-center w-full lg:w-72">
+            <div className="relative">
+              <AvatarDisplay
+                photoUrl={profile.photo_url}
+                fallbackAvatarId={selectedAvatarId}
+                size="xl"
+                alt={profile.preferred_name || "Active User"}
+                className="border border-slate-600 shadow-lg"
               />
               <button
                 type="button"
                 onClick={() => setIsPhotoModalOpen(true)}
-                className="absolute -bottom-1 -right-1 bg-gradient-to-r from-purple-600 to-pink-500 text-white p-2 rounded-full shadow-lg hover:scale-110 active:scale-95 transition-all"
-                title="Change Anime Avatar"
+                className="absolute -bottom-1.5 -right-1.5 bg-teal-600 hover:bg-teal-500 text-white p-1.5 rounded-lg border border-slate-900 transition-colors"
+                title="Upload Custom Photo"
+                aria-label="Upload Custom Photo"
               >
-                <Sparkles size={14} />
+                <Camera size={13} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="mt-3 font-extrabold text-white text-base truncate max-w-[200px]">
+            <div className="mt-3 font-display font-bold text-white text-base truncate max-w-[220px]">
               {profile.preferred_name || "Active User"}
             </div>
-            <div className="text-xs text-teal-100 flex items-center justify-center gap-1.5 mt-0.5 flex-wrap">
-              <span className="font-semibold">Blood: {profile.blood_group || "O+"}</span>
-              {profile.willing_to_donate && (
-                <span className="bg-red-500/80 text-white text-[10px] px-1.5 py-0.5 rounded font-bold">Donor</span>
-              )}
-              <span>·</span>
+            <div className="text-xs text-slate-300 flex items-center justify-center gap-1.5 mt-1 flex-wrap">
+              <span className="font-semibold text-white">Blood {profile.blood_group || "O+"}</span>
+              <span aria-hidden="true">·</span>
               <span>{profile.age ? `${profile.age} yrs` : (profile.age_bracket || "Adult")}</span>
-              <span>·</span>
-              <span>{profile.gender || "Citizen"}</span>
+              <span aria-hidden="true">·</span>
+              <span>{profile.gender || "Member"}</span>
             </div>
-            <div className="text-[11px] text-teal-200 mt-0.5">
-              📍 {profile.location || "Hyderabad, Telangana"}
-            </div>
-
-            <div className="mt-2.5 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-400/40 text-[11px] font-bold text-purple-200 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-              Guardian Protected
+            <div className="text-xs text-slate-400 mt-1 inline-flex items-center gap-1">
+              <MapPin size={12} className="text-teal-400 shrink-0" aria-hidden="true" />
+              <span>{profile.location || "Hyderabad, Telangana"}</span>
             </div>
 
-            {organPledge.isDonor && (
-              <Link
-                to="/patient/organ-donation"
-                data-testid="overview-verified-donor-badge"
-                className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/25 border border-emerald-300/60 text-[11px] font-bold text-emerald-100 hover:bg-emerald-500/35 transition-colors"
+            <div className="mt-3 w-full pt-3 border-t border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-400">Guardian Link</span>
+                <span className="font-medium text-emerald-400">Active</span>
+              </div>
+              {organPledge.isDonor && (
+                <Link
+                  to="/patient/organ-donation"
+                  data-testid="overview-verified-donor-badge"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-900/60 border border-teal-700/80 text-xs font-semibold text-teal-200 hover:bg-teal-900 transition-colors"
+                >
+                  <HeartHandshake size={13} aria-hidden="true" />
+                  <span>Verified Organ Donor Pledge</span>
+                </Link>
+              )}
+              <button
+                type="button"
+                data-testid="overview-choose-avatar-btn"
+                onClick={() => setIsAvatarModalOpen(true)}
+                className="w-full text-xs font-semibold text-slate-100 bg-teal-700/80 hover:bg-teal-600 px-3 py-1.5 rounded-lg border border-teal-500/50 transition-colors inline-flex items-center justify-center gap-1.5"
               >
-                <HeartHandshake size={13} aria-hidden="true" />
-                <span>Verified Donor Pledge</span>
-              </Link>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsPhotoModalOpen(true)}
-              className="mt-3.5 text-xs font-bold text-white bg-white/20 hover:bg-white/30 px-4 py-1.5 rounded-full border border-white/30 transition-all flex items-center gap-1.5 shadow-sm"
-            >
-              <Sparkles size={13} className="text-yellow-300" />
-              Anime Avatar & Photo
-            </button>
+                <Sparkles size={13} aria-hidden="true" />
+                Choose Animated Avatar
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -322,183 +337,192 @@ function Overview() {
       <PhotoUploadModal
         isOpen={isPhotoModalOpen}
         onClose={() => setIsPhotoModalOpen(false)}
-        currentPhoto={profile.photo_url}
+        currentPhoto={portraitSrc}
         onSavePhoto={handleSavePhoto}
       />
 
-      {/* Profile Health Vitals Grid */}
+      <AnimatedAvatarSelectorModal
+        open={isAvatarModalOpen}
+        selectedAvatarId={selectedAvatarId}
+        onSelect={handleSelectAnimatedAvatar}
+        onClose={() => setIsAvatarModalOpen(false)}
+      />
+
+      {/* Compact Clinical Profile Summary Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           {
             label: "Blood Group",
             v: profile.blood_group || "O+",
             icon: Heart,
-            sub: profile.willing_to_donate ? "Registered Blood Donor" : "Available in Registry"
+            sub: profile.willing_to_donate ? "Registered Blood Donor" : "Available in Registry",
           },
           {
-            label: "Age & Gender",
+            label: "Demographics",
             v: `${profile.age ? `${profile.age} yrs` : (profile.age_bracket || "Adult")} · ${profile.gender || "Citizen"}`,
             icon: Users,
-            sub: `City: ${profile.location || "Hyderabad"}`
+            sub: profile.location || "Hyderabad",
           },
           {
-            label: "Language",
+            label: "Triage Language",
             v: (profile.language || "en").toUpperCase(),
             icon: Globe,
-            sub: "Multilingual AI Triage"
+            sub: "Multilingual AI Triage",
           },
           {
-            label: "First Aid & CPR",
+            label: "First Aid & Guardian",
             v: profile.first_aid_level || (profile.first_aid_cpr ? "Certified CPR" : "Learning Basics"),
             icon: ShieldAlert,
-            sub: profile.guardian_name ? `Guardian: ${profile.guardian_name}` : "First Responder Ready"
+            sub: profile.guardian_name ? `Guardian: ${profile.guardian_name}` : "Guardian Ready",
           },
         ].map((c) => {
           const I = c.icon;
           return (
-            <div key={c.label} className="rounded-2xl bg-white border border-slate-200/80 p-5 shadow-sm hover:shadow-md transition-shadow">
+            <div key={c.label} className="rounded-2xl bg-white border border-slate-200 p-5">
               <div className="flex items-center justify-between">
-                <div className="text-xs uppercase tracking-[0.18em] font-bold text-slate-500">{c.label}</div>
-                <div className="p-2 rounded-xl bg-teal-50 text-teal-700">
-                  <I size={16} />
+                <div className="text-xs uppercase tracking-[0.12em] font-semibold text-slate-500">{c.label}</div>
+                <div className="p-2 rounded-lg bg-slate-100 text-teal-700">
+                  <I size={15} aria-hidden="true" />
                 </div>
               </div>
-              <div className="mt-2 font-display font-extrabold text-xl text-slate-900 capitalize">{c.v}</div>
-              <div className="text-[11px] text-slate-400 font-medium mt-1">{c.sub}</div>
+              <div className="mt-2 font-display font-bold text-lg text-slate-900 capitalize tabular-nums">{c.v}</div>
+              <div className="text-xs text-slate-500 mt-1 truncate">{c.sub}</div>
             </div>
           );
         })}
       </div>
 
-      {/* Active Hospital Intake & Emergency Transfer Status Tracker */}
-      <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 border-2 border-cyan-500/40 p-5 sm:p-6 shadow-xl relative overflow-hidden">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="flex items-start gap-4">
-            <div className="p-3.5 rounded-2xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 shrink-0 relative">
-              <HospitalIcon className="w-8 h-8 animate-pulse text-cyan-300" />
-              <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-cyan-500"></span>
+      {/* Emergency Readiness / Active SOS Corridor Panel */}
+      <div
+        className={`rounded-2xl p-5 sm:p-6 border flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${
+          activeSosAlert
+            ? "bg-red-50 border-red-200"
+            : "bg-white border-slate-200"
+        }`}
+      >
+        <div className="flex items-start gap-4">
+          <div
+            className={`p-3 rounded-xl border shrink-0 ${
+              activeSosAlert
+                ? "bg-red-600 text-white border-red-700"
+                : "bg-teal-50 text-teal-700 border-teal-200"
+            }`}
+          >
+            <HospitalIcon className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap text-xs">
+              <span
+                className={`font-semibold uppercase tracking-[0.12em] ${
+                  activeSosAlert ? "text-red-700" : "text-teal-800"
+                }`}
+              >
+                {activeSosAlert ? "Active Emergency Dispatch" : "Emergency Readiness · Standby"}
+              </span>
+              <span className="text-slate-300" aria-hidden="true">·</span>
+              <span className="text-slate-600 font-mono tabular-nums">
+                {activeSosAlert
+                  ? `Priority: ${activeSosAlert.severity.toUpperCase()}`
+                  : "520+ Verified Hospitals Connected"}
               </span>
             </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs uppercase font-extrabold tracking-widest text-cyan-300 font-mono">
-                  Live Emergency Intake Active
-                </span>
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-[10px] font-bold">
-                  Patient Taken by 108 ALS Ambulance
-                </Badge>
-                <span className="text-xs text-slate-400">|</span>
-                <span className="text-xs text-amber-300 font-mono">Corridor ETA: 4 Mins</span>
-              </div>
-              
-              <h3 className="text-base sm:text-lg font-extrabold text-white">
-                Apollo Jubilee Hills Emergency Trauma Ward · Bed #04 (ICU Resuscitation)
-              </h3>
-              
-              <div className="text-xs text-slate-300 flex items-center gap-3 flex-wrap pt-0.5">
-                <span>Attending: <strong>Dr. Ananya Sen, MD</strong> (Trauma & Critical Care)</span>
-                <span>·</span>
-                <span>Ambulance: <strong className="text-cyan-300 font-mono">#TG-09-EM-4022</strong> (Lead Paramedic: Officer Rajesh Varma)</span>
-                <span>·</span>
-                <span className="text-emerald-400 font-semibold">✓ Guardian Auto-Alerted</span>
-              </div>
 
-              {/* Real-time telemetry pills */}
-              <div className="flex items-center gap-2 pt-2 flex-wrap text-[11px] font-mono">
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300 border border-slate-700">
-                  HR: 82 BPM (Normal)
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-cyan-300 border border-slate-700">
-                  SpO2: 98% (4L O2)
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-amber-300 border border-slate-700">
-                  BP: 122/78 mmHg
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-800 text-purple-300 border border-slate-700">
-                  SBAR Handoff: Bay 04
-                </span>
-              </div>
-            </div>
-          </div>
+            <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
+              {activeSosAlert
+                ? `${activeSosAlert.note || "Emergency SOS"} — Responder Coordination Active`
+                : `Nearest Trauma Desk Ready · ${profile.location || "Hyderabad"} Emergency Corridor`}
+            </h3>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link to="/patient/awareness">
-              <Button className="bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-600 hover:to-teal-600 text-slate-950 font-extrabold text-xs rounded-xl shadow-lg">
-                <Play size={14} className="mr-1.5 fill-current" />
-                Watch Intake Simulator Video
-              </Button>
-            </Link>
-            <Link to="/patient/hospitals">
-              <Button variant="outline" className="border-cyan-500/40 text-cyan-300 hover:bg-cyan-950 text-xs rounded-xl font-bold">
-                Hospital Command
-              </Button>
-            </Link>
+            <p className="text-xs sm:text-sm text-slate-600">
+              {activeSosAlert
+                ? `Location: ${activeSosAlert.location || profile.location || "On file"} · Family guardian and emergency routing notified.`
+                : "Pre-arrival SBAR handoff, live ICU bed capacity, blood bank matching, and 108 ALS ambulance routing are armed for instant activation."}
+            </p>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+          <Link to="/patient/hospitals">
+            <Button className="bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-lg h-9 px-4">
+              Browse 520+ Hospitals
+            </Button>
+          </Link>
+          <Link to="/patient/awareness">
+            <Button variant="outline" className="border-slate-300 text-slate-800 hover:bg-slate-50 text-xs rounded-lg font-semibold h-9 px-4">
+              <Play size={13} className="mr-1.5 text-teal-700" aria-hidden="true" />
+              First-Aid Videos
+            </Button>
+          </Link>
         </div>
       </div>
 
-      {/* Featured Family Guardian Safety & Community Alerts */}
+      {/* Family Guardian Alerts & Clinical Quick Access */}
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Family Guardian Live Safety Status */}
-        <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 flex-wrap">
             <div>
               <div className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-purple-600" />
-                <span>Active Family Guardian Alerts</span>
-                <span className="text-xs bg-purple-100 text-purple-800 font-bold px-2.5 py-0.5 rounded-full">
-                  {guardianAlerts.length} Sample Cases
+                <ShieldAlert className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                <span>Family Guardian Monitoring</span>
+                <span className="text-xs font-mono text-slate-500 tabular-nums">
+                  ({guardianAlerts.length} records)
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Protecting Mother, Father, Child, Spouse, and Elderly members with instant emergency SMS & triage dispatch
+                {primaryGuardianAlert
+                  ? `Latest priority monitor: ${primaryGuardianAlert.user_name} (${primaryGuardianAlert.relation}) · Instant SMS & GPS telemetry linked`
+                  : "Linked family members receive immediate telemetry and triage alerts during acute events"}
               </p>
             </div>
-            <Link to="/patient/guardians" className="text-xs font-bold text-purple-600 hover:text-purple-800 hover:underline">
-              View All 10+ Alerts →
+            <Link to="/patient/guardians" className="text-xs font-semibold text-teal-800 hover:text-teal-900 hover:underline whitespace-nowrap">
+              View All Alerts →
             </Link>
           </div>
 
           <div className="space-y-3">
             {guardianAlerts.slice(0, 3).map((alert) => (
-              <div key={alert.id} className="p-4 rounded-xl border border-purple-100 bg-purple-50/40 hover:bg-purple-50 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-purple-200 text-purple-900 uppercase">
+              <div
+                key={alert.id}
+                className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-200/80 text-slate-800 uppercase">
                       {alert.relation}
                     </span>
-                    <span className="font-bold text-sm text-slate-900">{alert.user_name} ({alert.age} yrs)</span>
+                    <span className="font-semibold text-sm text-slate-900">
+                      {alert.user_name} ({alert.age} yrs)
+                    </span>
                     <Badge className={sevClass(alert.severity)}>{alert.severity}</Badge>
                   </div>
                   <p className="text-xs text-slate-700 font-medium">
-                    🚨 {alert.condition}
+                    {alert.condition}
                   </p>
-                  <div className="text-[11px] text-slate-500 flex items-center gap-3 flex-wrap">
-                    <span>Guardian: <strong>{alert.guardian_name}</strong></span>
-                    <span>·</span>
-                    <span className="font-mono text-purple-800">BP: {alert.vitals?.bp || "Normal"}</span>
-                    <span>·</span>
-                    <span className="font-mono text-purple-800">SpO2: {alert.vitals?.spo2 || "98%"}</span>
-                    <span>·</span>
-                    <span className="text-slate-400">{alert.location}</span>
+                  <div className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
+                    <span>Guardian: <strong className="text-slate-700">{alert.guardian_name}</strong></span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-slate-700 tabular-nums">BP {alert.vitals?.bp || "120/80"}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono text-slate-700 tabular-nums">SpO2 {alert.vitals?.spo2 || "98%"}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{alert.location}</span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <a
                     href={`tel:${alert.guardian_phone}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold shadow-sm"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold transition-colors"
                   >
-                    <Phone size={12} />
+                    <Phone size={12} aria-hidden="true" />
                     Call Guardian
                   </a>
                   <Link
                     to="/patient/guardians"
-                    className="p-1.5 text-slate-400 hover:text-purple-700 rounded-lg hover:bg-white"
+                    aria-label={`View alert details for ${alert.user_name}`}
+                    className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-200/60"
                   >
-                    <ChevronRight size={18} />
+                    <ChevronRight size={17} aria-hidden="true" />
                   </Link>
                 </div>
               </div>
@@ -506,43 +530,40 @@ function Overview() {
           </div>
         </div>
 
-        {/* Safety Quick Access */}
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4">
-          <div className="font-display font-bold text-base text-slate-900">Safety Quick Actions</div>
-          
-          <Link to="/patient/guardians" className="block p-3.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100/70 transition-all">
-            <div className="font-bold text-sm text-purple-900 flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <ShieldAlert size={16} className="text-purple-600" />
-                Family Guardian Safety Net
-              </span>
-              <ArrowRight size={14} className="text-purple-600" />
-            </div>
-            <p className="text-xs text-purple-700 mt-1">10+ demo family alerts (Mother, Father, Child, Spouse)</p>
-          </Link>
+        {/* Clinical Quick Access */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-6 space-y-3">
+          <div className="font-display font-bold text-base text-slate-900 pb-1">Quick Clinical Tools</div>
 
-          <Link to="/patient/hospitals" className="block p-3.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-teal-50/50 hover:border-teal-200 transition-all">
+          <Link to="/patient/devices" className="block p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-teal-50/50 hover:border-teal-300 transition-colors">
             <div className="font-semibold text-sm text-slate-900 flex items-center justify-between">
-              <span>Find Nearby Hospital</span>
-              <ArrowRight size={14} className="text-slate-400" />
+              <span>Assistive &amp; Vitals Devices</span>
+              <ArrowRight size={14} className="text-teal-700" aria-hidden="true" />
             </div>
-            <p className="text-xs text-slate-500 mt-1">520+ facilities with live ICU, interior photos & equipment</p>
+            <p className="text-xs text-slate-500 mt-1">Smart Vision Glasses, BP monitors, oximeters &amp; hearing aids</p>
           </Link>
 
-          <Link to="/patient/blood" className="block p-3.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-red-50/50 hover:border-red-200 transition-all">
+          <Link to="/patient/organ-donation" className="block p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-teal-50/50 hover:border-teal-300 transition-colors">
             <div className="font-semibold text-sm text-slate-900 flex items-center justify-between">
-              <span>Emergency Blood Needed</span>
-              <ArrowRight size={14} className="text-slate-400" />
+              <span>Organ Donor Registry</span>
+              <ArrowRight size={14} className="text-slate-400" aria-hidden="true" />
             </div>
-            <p className="text-xs text-slate-500 mt-1">500+ verified donors & urgent transfusion requests</p>
+            <p className="text-xs text-slate-500 mt-1">Manage your Digital Organ Donor Card and next-of-kin directive</p>
           </Link>
 
-          <Link to="/patient/medicine" className="block p-3.5 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-100 transition-all">
+          <Link to="/patient/blood" className="block p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-red-50/50 hover:border-red-200 transition-colors">
+            <div className="font-semibold text-sm text-slate-900 flex items-center justify-between">
+              <span>Emergency Blood Network</span>
+              <ArrowRight size={14} className="text-slate-400" aria-hidden="true" />
+            </div>
+            <p className="text-xs text-slate-500 mt-1">500+ verified donors &amp; urgent transfusion requests</p>
+          </Link>
+
+          <Link to="/patient/medicine" className="block p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100 transition-colors">
             <div className="font-semibold text-sm text-slate-900 flex items-center justify-between">
               <span>500+ Medicine Guide</span>
-              <ArrowRight size={14} className="text-slate-400" />
+              <ArrowRight size={14} className="text-slate-400" aria-hidden="true" />
             </div>
-            <p className="text-xs text-slate-500 mt-1">Compare prices on Apollo, Tata 1mg, PharmEasy</p>
+            <p className="text-xs text-slate-500 mt-1">Verified dosage disclosures and pharmacy pricing</p>
           </Link>
         </div>
       </div>
@@ -555,7 +576,7 @@ const SKIN_ALLERGY_PRESETS = [
   {
     name: "Acute Allergic Hives (Urticaria)",
     tag: "Allergy",
-    img: "https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=500&auto=format&fit=crop&q=80",
+    img: HOSPITAL_INTERIOR_VISUALS.er_bay,
     condition: "Acute Urticaria (Allergic Wheals / Hives)",
     confidence: 96.4,
     severity: "Moderate" as const,
@@ -570,7 +591,7 @@ const SKIN_ALLERGY_PRESETS = [
   {
     name: "Contact Dermatitis / Skin Rash",
     tag: "Rash",
-    img: "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=500&auto=format&fit=crop&q=80",
+    img: HOSPITAL_INTERIOR_VISUALS.equipment_suite,
     condition: "Contact Dermatitis (Irritant / Chemical Rash)",
     confidence: 93.8,
     severity: "Mild" as const,
@@ -584,7 +605,7 @@ const SKIN_ALLERGY_PRESETS = [
   {
     name: "Atopic Eczema Flare-up",
     tag: "Eczema",
-    img: "https://images.unsplash.com/photo-1584515933487-779824d29309?w=500&auto=format&fit=crop&q=80",
+    img: HOSPITAL_INTERIOR_VISUALS.interior_ward,
     condition: "Atopic Dermatitis (Eczematous Plaque Flare)",
     confidence: 91.5,
     severity: "Moderate" as const,
@@ -598,7 +619,7 @@ const SKIN_ALLERGY_PRESETS = [
   {
     name: "Heat Rash (Miliaria Rubra)",
     tag: "Heat Rash",
-    img: "https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=500&auto=format&fit=crop&q=80",
+    img: HOSPITAL_INTERIOR_VISUALS.interior_icu,
     condition: "Miliaria Rubra (Prickly Heat)",
     confidence: 95.1,
     severity: "Mild" as const,
@@ -612,7 +633,7 @@ const SKIN_ALLERGY_PRESETS = [
   {
     name: "Insect Sting / Bug Bite",
     tag: "Insect Bite",
-    img: "https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?w=500&auto=format&fit=crop&q=80",
+    img: getHospitalFallbackVisual(),
     condition: "Arthropod Bite Local Allergic Reaction",
     confidence: 92.7,
     severity: "Mild" as const,
@@ -668,7 +689,7 @@ function Triage() {
   const [msgs, setMsgs] = useState<TriageMessageItem[]>([
     {
       role: "assistant",
-      text: "Hello! I am your Silent Guardian health triage companion.\n\nPlease describe what you or your loved one are experiencing in your preferred language (English, हिन्दी, తెలుగు, தமிழ், বাংলা, Español). You can type, speak hands-free, or attach a photo if you have a skin allergy, rash, or fever. When symptoms are serious, I immediately alert your family guardian with live telemetry.",
+      text: "Hello! I am your Care Preempt clinical triage assistant.\n\nPlease describe what you or your loved one are experiencing in your preferred language (English, हिन्दी, తెలుగు, தமிழ், বাংলা, Español). You can type, speak hands-free, or attach a photo for skin rashes or visible injuries. When red-flag symptoms are detected, Care Preempt helps alert your family guardian and guide emergency care.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -681,7 +702,10 @@ function Triage() {
   const [silenceCountdown, setSilenceCountdown] = useState<number | undefined>(undefined);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
   const [micPermissionState, setMicPermissionState] = useState<'prompt' | 'denied' | 'granted' | 'unsupported'>('prompt');
-  const [voiceLang, setVoiceLang] = useState("en-IN");
+  const [voiceLang, setVoiceLang] = useState<string>(() => loadPreferredVoiceLocale());
+  const [enhancedMicMode, setEnhancedMicMode] = useState<boolean>(() => loadEnhancedMicMode());
+  const [micState, setMicState] = useState<TriageMicState>("idle");
+  const [micStatusMessage, setMicStatusMessage] = useState<string>("");
   const [activeSpeechIdx, setActiveSpeechIdx] = useState<number | null>(null);
 
   // Photo & Skin Allergy Option States
@@ -694,9 +718,10 @@ function Triage() {
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   
-  // Audio Analyzer and Timers
+  // Audio Analyzer, MediaRecorder & SpeechRecognition Refs
   const analyzerRef = useRef<LiveAudioAnalyzer | null>(null);
   const recognitionRef = useRef<any>(null);
+  const recorderRef = useRef<GeminiAudioRecorderController | null>(null);
   const silenceTimerRef = useRef<any>(null);
   const countdownIntervalRef = useRef<any>(null);
   const currentTranscriptRef = useRef<string>("");
@@ -705,24 +730,52 @@ function Triage() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [msgs, busy]);
 
-  // Sync profile language on mount if available
+  // Keep AI Triage language & Enhanced Multilingual Mic synchronized with Voice Navigation Assistant
   useEffect(() => {
-    api.get<Partial<Profile>>("/profile").then((r) => {
-      const lang = r.data?.language;
-      if (lang === "hi") setVoiceLang("hi-IN");
-      else if (lang === "te") setVoiceLang("te-IN");
-      else if (lang === "ta") setVoiceLang("ta-IN");
-      else if (lang === "es") setVoiceLang("es-ES");
-      else setVoiceLang("en-IN");
-    });
+    const handleVoicePrefs = (e: Event) => {
+      const detail = (e as CustomEvent<{ voiceLocale?: string; enhancedMicMode?: boolean }>).detail;
+      if (detail?.voiceLocale) {
+        setVoiceLang(resolveSpeechLocale(detail.voiceLocale));
+      }
+      if (typeof detail?.enhancedMicMode === "boolean") {
+        setEnhancedMicMode(detail.enhancedMicMode);
+      }
+    };
+    window.addEventListener(VOICE_PREFS_EVENT, handleVoicePrefs);
+    return () => window.removeEventListener(VOICE_PREFS_EVENT, handleVoicePrefs);
+  }, []);
 
-    checkMicrophonePermissionState().then((s) => setMicPermissionState(s));
+  // Sync profile language on mount only if user has not already saved a voice preference
+  useEffect(() => {
+    let hasSavedLocale = false;
+    try {
+      hasSavedLocale = Boolean(window.localStorage.getItem("care_preempt_voice_locale_v1"));
+    } catch {
+      hasSavedLocale = false;
+    }
+
+    if (!hasSavedLocale) {
+      api.get<Partial<Profile>>("/profile").then((r) => {
+        const lang = r.data?.language;
+        if (lang) {
+          const resolved = resolveSpeechLocale(lang);
+          setVoiceLang(resolved);
+          savePreferredVoiceLocale(resolved);
+        }
+      }).catch(() => {});
+    }
+
+    checkMicrophonePermissionState().then((s) => {
+      setMicPermissionState(s);
+      if (s === "denied") {
+        setMicState("blocked");
+        setMicStatusMessage("Microphone blocked—allow mic permission or open in a new tab");
+      }
+    });
 
     return () => {
       stopVoice(false);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      cancelActiveSpeechOutput();
     };
   }, []);
 
@@ -922,11 +975,84 @@ function Triage() {
     setSilenceCountdown(undefined);
   };
 
-  const stopVoice = (shouldSubmit: boolean = false) => {
+  const cleanupCaptureResources = () => {
     clearSilenceTimers();
 
     if (recognitionRef.current) {
       try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.abort();
+      } catch {
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+      }
+      recognitionRef.current = null;
+    }
+
+    if (analyzerRef.current) {
+      analyzerRef.current.stop();
+      analyzerRef.current = null;
+    }
+
+    if (recorderRef.current) {
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
+  };
+
+  const stopVoice = (shouldSubmit: boolean = false) => {
+    clearSilenceTimers();
+
+    // Handle active Gemini Audio MediaRecorder session
+    if (recorderRef.current && recorderRef.current.isRecording()) {
+      const activeRecorder = recorderRef.current;
+      recorderRef.current = null;
+
+      if (analyzerRef.current) {
+        analyzerRef.current.stop();
+        analyzerRef.current = null;
+      }
+
+      setListening(false);
+      setIsSpeaking(false);
+
+      if (!shouldSubmit) {
+        activeRecorder.cancel();
+        setMicState((prev) => transitionTriageMicState(prev, "CANCEL"));
+        setMicStatusMessage("");
+        return;
+      }
+
+      const activeLocale = resolveSpeechLocale(voiceLang);
+      const langMeta = getVoiceLanguageOption(activeLocale);
+      setMicState((prev) => transitionTriageMicState(prev, "START_PROCESSING"));
+      setMicStatusMessage(`Transcribing voice in ${langMeta.label}...`);
+      playChime('stop');
+
+      void activeRecorder.stopAndTranscribe(activeLocale).then((res) => {
+        if (res.ok && res.transcript) {
+          setInput(res.transcript);
+          currentTranscriptRef.current = res.transcript;
+          setMicState((prev) => transitionTriageMicState(prev, "COMPLETE"));
+          setMicStatusMessage("");
+          toast.success("Voice transcribed. Submitting symptoms to triage...");
+          void send(res.transcript);
+        } else {
+          setMicState((prev) => transitionTriageMicState(prev, "COMPLETE"));
+          const errMsg = res.errorMessage || "Didn't catch that—try speaking closer to the mic";
+          setMicStatusMessage(errMsg);
+          toast.info(errMsg);
+        }
+      });
+      return;
+    }
+
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
         recognitionRef.current.stop();
       } catch {}
       recognitionRef.current = null;
@@ -941,62 +1067,123 @@ function Triage() {
     setIsSpeaking(false);
 
     if (shouldSubmit) {
-      playChime('stop');
       const textToSubmit = currentTranscriptRef.current.trim() || input.trim();
       if (textToSubmit) {
-        toast.info("Hands-free input complete. Submitting symptoms to triage...");
-        send(textToSubmit);
+        const langMeta = getVoiceLanguageOption(voiceLang);
+        setMicState((prev) => transitionTriageMicState(prev, "START_PROCESSING"));
+        setMicStatusMessage(`Processing voice symptoms (${langMeta.label})...`);
+        playChime('stop');
+        toast.info("Voice input complete. Submitting symptoms to triage...");
+        void send(textToSubmit).finally(() => {
+          setMicStatusMessage("");
+          setMicState((prev) => (prev === "blocked" ? "blocked" : "idle"));
+        });
+        return;
       }
     }
+
+    setMicStatusMessage("");
+    setMicState((prev) => (prev === "blocked" ? "blocked" : transitionTriageMicState(prev, "CANCEL")));
   };
 
-  const startHandsFreeCapture = async () => {
-    const win = window as any;
-    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+  const startGeminiAudioCapture = async (localeOverride?: string, noticeMessage?: string) => {
+    cleanupCaptureResources();
+    cancelActiveSpeechOutput();
+    setActiveSpeechIdx(null);
 
-    const analyzer = new LiveAudioAnalyzer();
-    const micGranted = await analyzer.start();
+    const activeLocale = resolveSpeechLocale(localeOverride || voiceLang);
+    const langMeta = getVoiceLanguageOption(activeLocale);
 
-    if (!micGranted) {
-      setMicPermissionState('denied');
+    const recorder = new GeminiAudioRecorderController();
+    recorderRef.current = recorder;
+    const startResult = await recorder.start();
+
+    if (!startResult.ok) {
+      recorderRef.current = null;
+      const err = startResult.error || classifySpeechError("not-allowed");
+      setListening(false);
+      setIsSpeaking(false);
+      setMicState(err.nextMicState);
+      setMicStatusMessage(err.message);
+      if (err.isPermissionError) {
+        setMicPermissionState('denied');
+      }
       playChime('error');
-      setShowPermissionModal(true);
       return;
     }
 
-    analyzerRef.current = analyzer;
+    // Attach analyser safely to the single active MediaRecorder stream (zero second getUserMedia call)
+    if (startResult.stream) {
+      const analyzer = new LiveAudioAnalyzer();
+      if (analyzer.attachStream(startResult.stream)) {
+        analyzerRef.current = analyzer;
+      }
+    }
+
     setMicPermissionState('granted');
     setShowPermissionModal(false);
-
-    playChime('start');
     setListening(true);
-    setIsSpeaking(false);
-    clearSilenceTimers();
+    setIsSpeaking(true);
+    setMicState((prev) => transitionTriageMicState(prev, "START_LISTENING"));
+    setMicStatusMessage(
+      noticeMessage || `Enhanced Multilingual Mic active (${langMeta.label}) — tap Send Now when done`
+    );
+    playChime('start');
+  };
 
-    if (!SR) {
-      toast.info("Audio analyzer active. Browser does not support speech recognition, please speak or type.");
+  const startHandsFreeCapture = () => {
+    cleanupCaptureResources();
+    // Abort any active TTS output before listening so the mic never hears the app's own voice
+    cancelActiveSpeechOutput();
+    setActiveSpeechIdx(null);
+
+    const activeLocale = resolveSpeechLocale(voiceLang);
+    const langMeta = getVoiceLanguageOption(activeLocale);
+    const win = window as any;
+    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
+
+    // Use MediaRecorder + /api/transcribe when Enhanced Multilingual Mic is enabled or browser SpeechRecognition is unsupported
+    if (enhancedMicMode || !SR) {
+      void startGeminiAudioCapture(
+        activeLocale,
+        !SR
+          ? `Browser speech unavailable—recording with Enhanced Multilingual Mic (${langMeta.label})`
+          : undefined
+      );
       return;
     }
 
     try {
+      // Always create a fresh SpeechRecognition instance inside the user's mic button click handler.
+      // Do NOT open a competing getUserMedia stream here; AudioWaveformVisualizer animates cleanly without locking the mic.
       const rec = new SR();
-      rec.continuous = true;
+      rec.continuous = false;
       rec.interimResults = true;
-      rec.lang = voiceLang;
+      rec.lang = activeLocale;
+
+      let switchedToGemini = false;
+      let capturedFinal = false;
 
       rec.onstart = () => {
+        setMicPermissionState('granted');
+        setShowPermissionModal(false);
         setListening(true);
+        setIsSpeaking(false);
+        setMicState((prev) => transitionTriageMicState(prev, "START_LISTENING"));
+        setMicStatusMessage(`Listening in ${langMeta.label}...`);
+        playChime('start');
       };
 
       rec.onresult = (e: any) => {
         let finalTranscript = "";
         let interimTranscript = "";
 
-        for (let i = e.resultIndex; i < e.results.length; ++i) {
+        for (let i = 0; i < e.results.length; ++i) {
+          const chunk = e.results[i]?.[0]?.transcript || "";
           if (e.results[i].isFinal) {
-            finalTranscript += e.results[i][0].transcript;
+            finalTranscript += chunk;
           } else {
-            interimTranscript += e.results[i][0].transcript;
+            interimTranscript += chunk;
           }
         }
 
@@ -1005,6 +1192,10 @@ function Triage() {
           setInput(combined);
           currentTranscriptRef.current = combined;
           setIsSpeaking(true);
+
+          if (finalTranscript.trim()) {
+            capturedFinal = true;
+          }
 
           clearSilenceTimers();
           setSilenceCountdown(2);
@@ -1020,45 +1211,88 @@ function Triage() {
       };
 
       rec.onerror = (e: any) => {
-        console.warn("Speech recognition notice:", e.error);
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        const classification = classifySpeechError(e?.error);
+        clearSilenceTimers();
+        recognitionRef.current = null;
+        setListening(false);
+        setIsSpeaking(false);
+
+        if (classification.shouldFallbackToGemini) {
+          switchedToGemini = true;
+          saveEnhancedMicMode(true);
+          setEnhancedMicMode(true);
+          void startGeminiAudioCapture(activeLocale, classification.message);
+          return;
+        }
+
+        setMicState(classification.nextMicState);
+        setMicStatusMessage(classification.message);
+        if (classification.isPermissionError) {
           setMicPermissionState('denied');
           playChime('error');
-          setShowPermissionModal(true);
-          stopVoice(false);
         }
       };
 
       rec.onend = () => {
-        if (listening && analyzerRef.current) {
-          try {
-            rec.start();
-          } catch {}
+        if (switchedToGemini) return;
+        recognitionRef.current = null;
+        setListening(false);
+        setIsSpeaking(false);
+
+        const textCaptured = currentTranscriptRef.current.trim();
+        if (capturedFinal && textCaptured) {
+          clearSilenceTimers();
+          setMicState((prev) => transitionTriageMicState(prev, "COMPLETE"));
+          setMicStatusMessage("");
+          return;
         }
+
+        setMicState((prev) => (prev === "blocked" ? "blocked" : "idle"));
       };
 
       recognitionRef.current = rec;
+      setListening(true);
+      setMicState((prev) => transitionTriageMicState(prev, "START_LISTENING"));
+      setMicStatusMessage(`Starting microphone (${langMeta.label})...`);
       rec.start();
-    } catch (err) {
-      console.warn("Speech recognition start failed:", err);
+    } catch (err: any) {
+      recognitionRef.current = null;
+      setListening(false);
+      setIsSpeaking(false);
+      const classification = classifySpeechError(err?.name || err?.message);
+      if (classification.shouldFallbackToGemini) {
+        saveEnhancedMicMode(true);
+        setEnhancedMicMode(true);
+        void startGeminiAudioCapture(activeLocale, classification.message);
+        return;
+      }
+      setMicState(classification.nextMicState);
+      setMicStatusMessage(classification.message);
+      if (classification.isPermissionError) {
+        setMicPermissionState('denied');
+        playChime('error');
+      }
     }
   };
 
-  const handleMicToggle = async () => {
-    if (listening) {
+  const handleMicToggle = () => {
+    if (micState === "processing") {
+      return;
+    }
+
+    if (micState === "listening" || listening) {
       stopVoice(true);
       return;
     }
 
-    const state = await checkMicrophonePermissionState();
-    setMicPermissionState(state);
-
-    if (state === 'denied') {
+    if (micPermissionState === 'denied') {
+      setMicState("blocked");
+      setMicStatusMessage("Microphone blocked—allow mic permission or open in a new tab");
       playChime('error');
-      setShowPermissionModal(true);
       return;
     }
 
+    // Start synchronously inside the user's click gesture for reliable SpeechRecognition
     startHandsFreeCapture();
   };
 
@@ -1066,63 +1300,107 @@ function Triage() {
     <div className="grid lg:grid-cols-12 gap-6">
       <div className="lg:col-span-8 rounded-3xl bg-white border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-10rem)]">
         {/* Chat Header */}
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
               <MessageCircle size={16} />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
-                <span>Clinical Symptom & Allergy Triage</span>
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">
-                  📷 Photo Triage Active
+                <span className="truncate">Clinical Symptom & Allergy Triage</span>
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
+                  Photo Triage Active
                 </span>
               </div>
-              <div className="text-[11px] text-slate-500">Multilingual audio playback & online pharmacy integration</div>
+              <div className="text-[11px] text-slate-500 truncate">Multilingual audio playback & online pharmacy integration</div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {(listening || activeSpeechIdx !== null) && (
-              <div className="hidden sm:flex items-center gap-1.5 rounded-lg bg-teal-50 border border-teal-200 px-2.5 py-1">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(micState === "listening" || micState === "processing" || activeSpeechIdx !== null) && (
+              <div className="hidden sm:flex items-center gap-1.5 rounded-lg bg-teal-50 border border-teal-200 px-2 py-1">
                 <AudioWaveform
-                  active={true}
-                  mode={listening ? "input" : "output"}
+                  active={micState === "listening" || activeSpeechIdx !== null}
+                  mode={micState === "listening" ? "input" : "output"}
                   variant="compact"
                   theme="light"
                   barCount={8}
                   testId="triage-header-waveform"
                 />
-                <span className="text-[11px] font-semibold text-teal-800">
-                  {listening ? "Listening" : "Speaking"}
+                <span className="text-[11px] font-semibold text-teal-800 whitespace-nowrap">
+                  {micState === "processing"
+                    ? "Processing"
+                    : micState === "listening"
+                    ? "Listening"
+                    : "Speaking"}
                 </span>
               </div>
             )}
-            {/* Language Selector for Speech Synthesis & Recognition */}
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-700">
-              <Languages size={13} className="text-teal-600" />
+            {/* Enhanced Multilingual Mic Toggle (All Languages -> Gemini Audio) */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enhancedMicMode}
+              data-testid="triage-enhanced-mic-toggle"
+              onClick={() => {
+                const next = !enhancedMicMode;
+                saveEnhancedMicMode(next);
+                setEnhancedMicMode(next);
+                if (micState === "listening" || listening) {
+                  stopVoice(false);
+                }
+                toast.info(
+                  next
+                    ? "Enhanced Multilingual Mic (All Languages) enabled."
+                    : "Standard browser voice recognition selected."
+                );
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                enhancedMicMode
+                  ? "bg-teal-50 border-teal-300 text-teal-800"
+                  : "bg-white border-slate-200 text-slate-700 hover:border-teal-300"
+              }`}
+              title="Enhanced Multilingual Mic (All Languages): Use Gemini Audio transcription for English, Telugu, Hindi, Tamil, Kannada, Bengali, Spanish, Tenglish & Hinglish"
+            >
+              <Sparkles size={12} className={enhancedMicMode ? "text-teal-600" : "text-slate-400"} />
+              <span className="hidden xl:inline">Enhanced Multilingual Mic</span>
+              <span className="xl:hidden">All-Lang Mic</span>
+              <span
+                className={`text-[10px] font-bold px-1 rounded ${
+                  enhancedMicMode ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-500"
+                }`}
+              >
+                {enhancedMicMode ? "ON" : "OFF"}
+              </span>
+            </button>
+            {/* Language Selector for Speech Synthesis & Recognition (All 7 Languages) */}
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-700 shrink-0">
+              <Languages size={13} className="text-teal-600 shrink-0" />
               <select
+                data-testid="triage-lang-select"
                 value={voiceLang}
                 onChange={(e) => {
-                  setVoiceLang(e.target.value);
-                  if (listening) {
+                  const nextLocale = savePreferredVoiceLocale(e.target.value);
+                  setVoiceLang(nextLocale);
+                  setMicStatusMessage("");
+                  if (micState === "listening" || listening) {
                     stopVoice(false);
                   }
-                  toast.info(`Language set to ${e.target.value}. AI voice will speak in this language.`);
+                  const langMeta = getVoiceLanguageOption(nextLocale);
+                  toast.info(`Language set to ${langMeta.label} (${langMeta.bcp47}).`);
                 }}
                 className="text-xs bg-transparent font-medium focus:outline-none cursor-pointer"
                 title="Voice Language for Triage Speech"
               >
-                <option value="en-IN">English (EN)</option>
-                <option value="hi-IN">हिन्दी (HI)</option>
-                <option value="te-IN">తెలుగు (TE)</option>
-                <option value="ta-IN">தமிழ் (TA)</option>
-                <option value="bn-IN">বাংলা (BN)</option>
-                <option value="es-ES">Español (ES)</option>
+                {VOICE_LANGUAGES.map((opt) => (
+                  <option key={opt.bcp47} value={opt.bcp47}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
 
-            <span className="text-xs bg-teal-50 border border-teal-200 text-teal-800 font-semibold px-2.5 py-0.5 rounded-full hidden sm:inline">
+            <span className="text-xs bg-teal-50 border border-teal-200 text-teal-800 font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap hidden 2xl:inline">
               Active Session
             </span>
           </div>
@@ -1178,11 +1456,11 @@ function Triage() {
                       ) : (
                         <>
                           <Volume2 size={13} />
-                          <span>🔊 Read Aloud ({voiceLang.split('-')[0].toUpperCase()})</span>
+                          <span>Read Aloud ({voiceLang.split('-')[0].toUpperCase()})</span>
                         </>
                       )}
                     </button>
-                    <span className="text-[10px] text-slate-500 font-mono">Silent Guardian AI</span>
+                    <span className="text-[10px] text-slate-500 font-mono">Care Preempt Triage</span>
                   </div>
                 )}
               </div>
@@ -1450,16 +1728,25 @@ function Triage() {
           )}
         </div>
 
-        {/* Live Audio Visualizer Bar (Visible during active recording) */}
-        {listening && (
-          <div className="px-4 py-3 bg-teal-50/70 border-t border-teal-100 flex flex-col sm:flex-row items-center justify-between gap-3 sg-fade-in">
+        {/* Clean Microphone State Bars: listening | processing | blocked | idle notice */}
+        {micState === "listening" && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="triage-mic-status-bar"
+            data-mic-state="listening"
+            className="px-4 py-3 bg-teal-50/70 border-t border-teal-100 flex flex-col sm:flex-row items-center justify-between gap-3 sg-fade-in"
+          >
             <AudioWaveformVisualizer
               analyzer={analyzerRef.current}
-              isListening={listening}
+              isListening={true}
               isSpeaking={isSpeaking}
               silenceSecondsRemaining={silenceCountdown}
             />
             <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[11px] font-medium text-teal-800 bg-white/80 border border-teal-200 px-2 py-0.5 rounded-md">
+                {getVoiceLanguageOption(voiceLang).shortLabel} · {enhancedMicMode ? "Gemini Audio" : voiceLang}
+              </span>
               <Button
                 size="sm"
                 variant="outline"
@@ -1476,6 +1763,99 @@ function Triage() {
                 Send Now
               </Button>
             </div>
+          </div>
+        )}
+
+        {micState === "processing" && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="triage-mic-status-bar"
+            data-mic-state="processing"
+            className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 sg-fade-in"
+          >
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+              <span className="w-2 h-2 rounded-full bg-teal-600 animate-pulse" />
+              <span>
+                {micStatusMessage || `Processing voice in ${getVoiceLanguageOption(voiceLang).label}...`}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 font-mono">
+              {voiceLang}
+            </span>
+          </div>
+        )}
+
+        {micState === "blocked" && (
+          <div
+            role="alert"
+            aria-live="polite"
+            data-testid="triage-mic-status-bar"
+            data-mic-state="blocked"
+            className="px-4 py-2.5 bg-amber-50 border-t border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sg-fade-in"
+          >
+            <div className="flex items-center gap-2 text-xs text-amber-950 font-medium">
+              <AlertTriangle size={14} className="text-amber-700 shrink-0" />
+              <span>
+                {micStatusMessage || "Microphone blocked—allow mic permission or open in a new tab"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setMicPermissionState('prompt');
+                  setMicState("idle");
+                  setMicStatusMessage("");
+                  startHandsFreeCapture();
+                }}
+                className="h-7 rounded-full text-xs bg-white border-amber-300 text-amber-900 hover:bg-amber-100"
+              >
+                Retry Mic
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowPermissionModal(true)}
+                className="h-7 rounded-full text-xs bg-white border-slate-200 text-slate-700"
+              >
+                Help
+              </Button>
+              <button
+                type="button"
+                aria-label="Dismiss microphone notice"
+                onClick={() => {
+                  setMicState("idle");
+                  setMicStatusMessage("");
+                }}
+                className="text-amber-700 hover:text-amber-950 p-1"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {micState === "idle" && micStatusMessage && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="triage-mic-status-bar"
+            data-mic-state="idle"
+            className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 sg-fade-in"
+          >
+            <span className="text-xs text-slate-600">{micStatusMessage}</span>
+            <button
+              type="button"
+              aria-label="Dismiss status notice"
+              onClick={() => setMicStatusMessage("")}
+              className="text-slate-400 hover:text-slate-700 p-0.5"
+            >
+              <X size={13} />
+            </button>
           </div>
         )}
 
@@ -1576,15 +1956,35 @@ function Triage() {
             type="button"
             variant="outline"
             size="icon"
+            disabled={micState === "processing"}
             onClick={handleMicToggle}
+            data-testid="triage-mic-btn"
+            data-mic-state={micState}
+            aria-pressed={micState === "listening"}
             className={`rounded-full shrink-0 transition-all ${
-              listening
+              micState === "listening"
                 ? "bg-red-50 border-red-400 text-red-600 shadow-sm ring-2 ring-red-400/30"
+                : micState === "processing"
+                ? "bg-teal-50 border-teal-300 text-teal-700 animate-pulse cursor-wait"
+                : micState === "blocked"
+                ? "bg-amber-50 border-amber-400 text-amber-700"
                 : "text-slate-700 hover:text-teal-700 hover:border-teal-300"
             }`}
-            title={listening ? "Stop and submit voice symptoms" : "Hands-free Voice Symptom Reporting"}
+            title={
+              micState === "listening"
+                ? "Stop and submit voice symptoms"
+                : micState === "processing"
+                ? "Transcribing voice input..."
+                : micState === "blocked"
+                ? "Microphone blocked—allow mic permission or open in a new tab"
+                : `Voice Symptom Reporting (${getVoiceLanguageOption(voiceLang).label})`
+            }
           >
-            {listening ? <MicOff size={18} /> : <Mic size={18} />}
+            {micState === "listening" || micState === "blocked" ? (
+              <MicOff size={18} />
+            ) : (
+              <Mic size={18} />
+            )}
           </Button>
 
           {/* Photo Option Button */}
@@ -1611,8 +2011,14 @@ function Triage() {
               currentTranscriptRef.current = e.target.value;
             }}
             placeholder={
-              listening
-                ? "Listening... speak symptoms clearly (will auto-send after 2 seconds of silence)"
+              micState === "listening"
+                ? enhancedMicMode
+                  ? `Recording in ${getVoiceLanguageOption(voiceLang).label}... tap mic or Send Now to transcribe`
+                  : `Listening in ${getVoiceLanguageOption(voiceLang).label}... speak symptoms clearly`
+                : micState === "processing"
+                ? `Transcribing voice in ${getVoiceLanguageOption(voiceLang).label}...`
+                : micState === "blocked"
+                ? "Microphone blocked—type your symptoms or allow mic permission..."
                 : "Type symptoms, tap mic to speak, or tap camera to attach a skin rash photo..."
             }
             onKeyDown={(e) => {
@@ -1715,7 +2121,7 @@ function Triage() {
           <div className="font-semibold text-sm text-slate-900">How to use Triage</div>
           <ul className="text-xs text-slate-600 space-y-2 list-disc pl-4">
             <li>Describe fever, symptoms, or upload a photo of your skin rash/allergy.</li>
-            <li>Click <strong>🔊 Read Aloud</strong> to hear advice spoken in your language.</li>
+            <li>Click <strong>Read Aloud</strong> to hear advice spoken in your language.</li>
             <li>Use direct <strong>Order on Apollo/1mg</strong> buttons to book medicines in minutes.</li>
           </ul>
         </div>
@@ -1802,7 +2208,7 @@ function Triage() {
                 {activeGuardianAlertModal.condition}
               </div>
               <p className="leading-relaxed">
-                Silent Guardian has dispatched an immediate alert to your designated family guardian (<strong>{activeGuardianAlertModal.guardian_name}</strong> - {activeGuardianAlertModal.relation}) with your live coordinates and clinical telemetry.
+                Care Preempt has dispatched an immediate alert to your designated family guardian (<strong>{activeGuardianAlertModal.guardian_name}</strong> - {activeGuardianAlertModal.relation}) with your live coordinates and clinical telemetry.
               </p>
             </div>
 
@@ -1973,21 +2379,21 @@ function GuardianNetwork() {
             <h2 className="font-display text-2xl font-extrabold text-slate-900">
               Family Guardian Safety Net & Alerts
             </h2>
-            <span className="bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm">
-              {alerts.length} Family Records
+            <span className="bg-teal-50 text-teal-800 border border-teal-200 text-xs font-semibold px-2.5 py-0.5 rounded-md font-mono tabular-nums">
+              {alerts.length} Records
             </span>
           </div>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            When a family member (Mother, Father, Child, Spouse, Grandparent) experiences an acute medical event, Silent Guardian immediately alerts their designated Guardian with live vital signs, real-time GPS coordinates, and 108 EMS ambulance coordination.
+            When a family member (Mother, Father, Child, Spouse, Grandparent) experiences an acute medical event, Care Preempt immediately alerts their designated Guardian with live vital signs, real-time GPS coordinates, and 108 EMS ambulance coordination.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <Button
             onClick={() => setIsSimulateModalOpen(true)}
-            className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs rounded-xl shadow-md hover:scale-105 active:scale-95 transition-all"
+            className="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs rounded-lg"
           >
-            <Sparkles size={14} className="mr-1.5 text-yellow-300" />
+            <ShieldAlert size={14} className="mr-1.5" />
             + Simulate Guardian Alert
           </Button>
         </div>
@@ -2453,7 +2859,7 @@ function HospitalFinder() {
   const [search, setSearch] = useState("");
   const [selectedSpecialty, setSelectedSpecialty] = useState("all");
   const [page, setPage] = useState(1);
-  const perPage = 12;
+  const perPage = 6;
 
   // Interior & Equipment Inspection Modal State
   const [activeHospital, setActiveHospital] = useState<Hospital | null>(null);
@@ -2534,38 +2940,41 @@ function HospitalFinder() {
         </div>
       </div>
 
-      {/* Hospital Cards Grid with Real Facility & Interior Photos */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {paginated.map((h) => {
-          const mainPhoto = h.photos?.exterior || "https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?w=600&auto=format&fit=crop&q=80";
-          const icuPhoto = h.photos?.interior_icu || "https://images.unsplash.com/photo-1516549655169-df83a0774514?w=600&auto=format&fit=crop&q=80";
+      {/* Hospital Cards Grid with Distinct, Realistic Facility Visuals */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5" data-testid="hospital-finder-grid">
+        {paginated.map((h, idx) => {
+          const facilityVisual = getHospitalFacilityVisual(h.id, idx);
 
           return (
             <div key={h.id} className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between group">
               <div>
-                {/* Hospital Photo Banner */}
+                {/* Distinct Hospital Architectural Photo Banner */}
                 <div className="relative h-44 w-full bg-slate-900 overflow-hidden">
                   <img
-                    src={mainPhoto}
-                    alt={h.name}
+                    src={resolveRealAssetUrl(facilityVisual.dataUri)}
+                    alt={`${h.name} — ${facilityVisual.wingType} in ${h.city}`}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?w=600&auto=format&fit=crop&q=80";
+                      (e.currentTarget as HTMLImageElement).src = getHospitalFallbackVisual();
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
 
-                  {/* Rating & Verified badges */}
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5">
+                  {/* Clinical Status & Verified Badges */}
+                  <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5 max-w-[78%]">
                     {h.verified ? (
-                      <Badge variant="default" className="text-[10px] bg-emerald-600/90 text-white backdrop-blur-xs font-semibold">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-emerald-700/95 text-white border border-emerald-400/40 font-semibold shadow-xs">
                         ✓ Verified Facility
-                      </Badge>
+                      </span>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] bg-slate-900/80 text-amber-300 border-amber-400 font-semibold">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-slate-900/90 text-amber-300 border border-amber-400/60 font-semibold shadow-xs">
                         Audit Pending
-                      </Badge>
+                      </span>
                     )}
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-slate-900/90 text-teal-200 border border-teal-400/50 font-semibold shadow-xs">
+                      {facilityVisual.statusTag}
+                    </span>
                   </div>
 
                   <div className="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-xs text-amber-400 border border-slate-700 px-2 py-0.5 rounded-full text-xs font-bold flex items-center gap-1">
@@ -2702,7 +3111,7 @@ function HospitalFinder() {
               <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-3">
                 {[
                   { key: 'interior_icu', label: 'ICU Critical Care Unit', icon: Activity },
-                  { key: 'interior_ward', label: 'Patient Deluxe & Ward Rooms', icon: Bed },
+                  { key: 'interior_ward', label: 'Deluxe & Recovery Rooms', icon: Bed },
                   { key: 'equipment_suite', label: 'Advanced Diagnostic (CT / MRI)', icon: Stethoscope },
                   { key: 'er_bay', label: 'Emergency Trauma Bay', icon: Siren },
                   { key: 'exterior', label: 'Campus & Exterior', icon: Building2 },
@@ -2725,11 +3134,15 @@ function HospitalFinder() {
                 })}
               </div>
 
-              {/* High-Resolution Photo Viewer Display */}
+              {/* High-Resolution Facility Photo Viewer */}
               <div className="relative rounded-2xl overflow-hidden bg-slate-950 h-72 sm:h-96 w-full border border-slate-800 shadow-inner group">
                 <img
-                  src={activeHospital.photos?.[activePhotoTab] || activeHospital.photos?.exterior || "https://images.unsplash.com/photo-1516549655169-df83a0774514?w=1000&auto=format&fit=crop&q=80"}
-                  alt={`${activeHospital.name} - ${activePhotoTab}`}
+                  src={resolveRealAssetUrl(getHospitalPhotoForTab(activeHospital.id, activePhotoTab))}
+                  alt={`${activeHospital.name} — ${activePhotoTab.replace("_", " ")}`}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = getHospitalFallbackVisual();
+                  }}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-102"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
@@ -2737,11 +3150,11 @@ function HospitalFinder() {
                 <div className="absolute bottom-4 left-4 right-4 text-white flex flex-col sm:flex-row sm:items-end justify-between gap-2">
                   <div>
                     <span className="text-xs uppercase tracking-wider font-bold text-teal-300">
-                      High-Definition Verified Medical Facility Photo
+                      Verified Medical Facility Architecture
                     </span>
                     <h4 className="text-base sm:text-lg font-bold">
                       {activePhotoTab === 'interior_icu' ? 'Intensive Care Unit (Level 3 Sterile Isolation)' :
-                       activePhotoTab === 'interior_ward' ? 'Patient Deluxe Room & Post-Operative Ward' :
+                       activePhotoTab === 'interior_ward' ? 'User Deluxe Room & Post-Operative Ward' :
                        activePhotoTab === 'equipment_suite' ? 'Advanced Imaging Suite (GE / Siemens 128-Slice)' :
                        activePhotoTab === 'er_bay' ? 'Emergency Level-1 Resuscitation Trauma Bay' : 'Main Hospital Campus & Ambulatory Entry'}
                     </h4>
@@ -2758,12 +3171,12 @@ function HospitalFinder() {
                 <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
                     <Bed size={16} className="text-teal-700" />
-                    <span>In-Patient Room Configurations</span>
+                    <span>Inpatient Room Configurations</span>
                   </div>
                   <div className="space-y-2 text-xs">
                     {(activeHospital.interior_details?.room_types || [
                       { name: "Super Deluxe Suite (Private with Companion Sofa, Wi-Fi, Nurse Call)", beds: 18, daily_rate: 6500 },
-                      { name: "Single AC Patient Room (Electric Bed, Attached Restroom)", beds: 42, daily_rate: 3800 },
+                      { name: "Single AC Care Room (Electric Bed, Attached Restroom)", beds: 42, daily_rate: 3800 },
                       { name: "Twin-Sharing Semi-Private Room", beds: 60, daily_rate: 2200 },
                       { name: "General Multi-Bed Medical Ward", beds: 120, daily_rate: 950 }
                     ]).map((room, idx) => (
@@ -3534,7 +3947,7 @@ function DoctorsDirectory() {
   const [query, setQuery] = useState("");
   const [specialty, setSpecialty] = useState("all");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
+  const [pageSize, setPageSize] = useState(6);
   const [bookingDoc, setBookingDoc] = useState<Doctor | null>(null);
   const [bookingDate, setBookingDate] = useState("");
   const [bookingSlot, setBookingSlot] = useState("");
@@ -3634,11 +4047,12 @@ function DoctorsDirectory() {
               {/* Doctor Header */}
               <div className="flex items-start gap-4">
                 <img
-                  src={doc.photo_url || "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&auto=format&fit=crop&q=80"}
+                  src={resolvePatientPortrait(doc.photo_url)}
                   alt={doc.name}
-                  className="w-20 h-20 rounded-2xl object-cover border border-slate-200 shadow-sm flex-shrink-0"
+                  referrerPolicy="no-referrer"
+                  className="w-20 h-20 rounded-2xl object-cover object-top border border-slate-200 shadow-sm flex-shrink-0"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&auto=format&fit=crop&q=80";
+                    (e.currentTarget as HTMLImageElement).src = defaultPatientAvatar;
                   }}
                 />
                 <div className="min-w-0 flex-1">
@@ -3810,14 +4224,14 @@ function DoctorsDirectory() {
 // MAIN USER SAFETY DASHBOARD ROUTER
 export default function PatientDashboard() {
   return (
-    <DashShell title="User Safety Portal" nav={NAV} accent="teal">
+    <DashShell title="User Portal" nav={NAV} accent="teal">
       <Routes>
         <Route path="/" element={<Overview />} />
         <Route path="/vitals" element={<WearablesManager />} />
         <Route path="/vitals-wellness" element={<Navigate to="/patient/vitals" replace />} />
         <Route path="/wearables" element={<Navigate to="/patient/vitals" replace />} />
         <Route path="/wellness" element={<Navigate to="/patient/vitals" replace />} />
-        <Route path="/devices" element={<AssistiveDevicesHub />} />
+        <Route path="/devices" element={<MedicinesAndMachinesHub initialCategory="special-devices" />} />
         <Route path="/organ-donation" element={<OrganDonationRegistry />} />
         <Route path="/profile" element={<PatientAccountManager />} />
         <Route path="/account" element={<Navigate to="/patient/profile" replace />} />
@@ -3829,7 +4243,8 @@ export default function PatientDashboard() {
         <Route path="/simulator" element={<Navigate to="/patient/awareness" replace />} />
         <Route path="/blood" element={<BloodNetwork />} />
         <Route path="/alerts" element={<AlertsAndSOS />} />
-        <Route path="/medicine" element={<MedicineGuide />} />
+        <Route path="/medicine" element={<MedicinesAndMachinesHub />} />
+        <Route path="/medicines-machines" element={<MedicinesAndMachinesHub />} />
       </Routes>
     </DashShell>
   );

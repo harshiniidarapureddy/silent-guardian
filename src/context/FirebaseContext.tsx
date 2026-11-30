@@ -20,12 +20,19 @@ import {
 } from "../lib/firebase";
 import { ensureUserDocumentExists } from "../lib/firestoreSync";
 import { saveAuth } from "../lib/api";
+import {
+  buildLocalSyncUser,
+  isLocalSyncModeActive,
+  isUnauthorizedDomainError,
+  setLocalSyncModeFlag,
+} from "../lib/localSyncAuth";
 import type { User as AppUser } from "../types";
 
 interface FirebaseContextValue {
   firebaseUser: FirebaseUser | null;
   authReady: boolean;
   isBootstrappedAdmin: boolean;
+  localSyncMode: boolean;
   signInWithGoogle: (
     preferredRole: "patient" | "hospital" | "admin"
   ) => Promise<AppUser>;
@@ -37,13 +44,25 @@ const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [localSyncMode, setLocalSyncMode] = useState<boolean>(() =>
+    isLocalSyncModeActive()
+  );
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
     });
-    return () => unsub();
+    const onLocalSyncChange = () => {
+      setLocalSyncMode(isLocalSyncModeActive());
+    };
+    window.addEventListener("local-sync-mode-changed", onLocalSyncChange);
+    window.addEventListener("storage", onLocalSyncChange);
+    return () => {
+      unsub();
+      window.removeEventListener("local-sync-mode-changed", onLocalSyncChange);
+      window.removeEventListener("storage", onLocalSyncChange);
+    };
   }, []);
 
   const isBootstrappedAdmin = useMemo(() => {
@@ -56,53 +75,69 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(
     async (preferredRole: "patient" | "hospital" | "admin"): Promise<AppUser> => {
-      const credential = await signInWithPopup(auth, googleAuthProvider);
-      const fbUser = credential.user;
-      const email = (fbUser.email || "").toLowerCase().trim();
-      const isAdminEmail =
-        fbUser.emailVerified &&
-        email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+      try {
+        const credential = await signInWithPopup(auth, googleAuthProvider);
+        const fbUser = credential.user;
+        const email = (fbUser.email || "").toLowerCase().trim();
+        const isAdminEmail =
+          fbUser.emailVerified &&
+          email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
 
-      const resolvedRole: "patient" | "hospital" | "admin" =
-        preferredRole === "admin" && isAdminEmail
-          ? "admin"
-          : preferredRole === "hospital"
-          ? "hospital"
-          : "patient";
+        const resolvedRole: "patient" | "hospital" | "admin" =
+          preferredRole === "admin" && isAdminEmail
+            ? "admin"
+            : preferredRole === "hospital"
+            ? "hospital"
+            : "patient";
 
-      const displayName =
-        fbUser.displayName?.trim() || email.split("@")[0] || "Care Preempt Member";
+        const displayName =
+          fbUser.displayName?.trim() || email.split("@")[0] || "Care Preempt Member";
 
-      const appUser: AppUser = {
-        id: fbUser.uid,
-        email,
-        role: resolvedRole,
-        created_at: new Date().toISOString(),
-        onboarded: true,
-        preferred_name: displayName,
-      };
-
-      const idToken = await fbUser.getIdToken();
-      saveAuth(idToken, appUser);
-
-      // Persist root user profile & isolated private record to Firestore
-      if (fbUser.emailVerified) {
-        await ensureUserDocumentExists({
-          uid: fbUser.uid,
+        const appUser: AppUser = {
+          id: fbUser.uid,
           email,
-          displayName,
           role: resolvedRole,
+          created_at: new Date().toISOString(),
           onboarded: true,
-        });
-      }
+          preferred_name: displayName,
+        };
 
-      window.dispatchEvent(new Event("profile-updated"));
-      return appUser;
+        const idToken = await fbUser.getIdToken();
+        setLocalSyncModeFlag(false);
+        setLocalSyncMode(false);
+        saveAuth(idToken, appUser);
+
+        // Persist root user profile & isolated private record to Firestore
+        if (fbUser.emailVerified) {
+          await ensureUserDocumentExists({
+            uid: fbUser.uid,
+            email,
+            displayName,
+            role: resolvedRole,
+            onboarded: true,
+          });
+        }
+
+        window.dispatchEvent(new Event("profile-updated"));
+        return appUser;
+      } catch (err) {
+        if (isUnauthorizedDomainError(err)) {
+          const localUser = buildLocalSyncUser(preferredRole);
+          setLocalSyncModeFlag(true);
+          setLocalSyncMode(true);
+          saveAuth("local-sync-token", localUser);
+          window.dispatchEvent(new Event("profile-updated"));
+          return localUser;
+        }
+        throw err;
+      }
     },
     []
   );
 
   const signOutFirebase = useCallback(async () => {
+    setLocalSyncModeFlag(false);
+    setLocalSyncMode(false);
     try {
       await signOut(auth);
     } catch {
@@ -114,6 +149,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     firebaseUser,
     authReady,
     isBootstrappedAdmin,
+    localSyncMode,
     signInWithGoogle,
     signOutFirebase,
   };

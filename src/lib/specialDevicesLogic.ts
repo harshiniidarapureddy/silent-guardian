@@ -57,8 +57,7 @@ export interface SimpleStorage {
   setItem(key: string, value: string): void;
 }
 
-const HOSPITAL_STOCK_KEY = "cp_hospital_special_devices_v2";
-const LEGACY_HOSPITAL_STOCK_KEY = "cp_hospital_special_devices_v1";
+const HOSPITAL_STOCK_KEY = "cp_hospital_special_devices_v4";
 
 export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
   "smart-vision-glasses": {
@@ -189,7 +188,7 @@ export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
   "visual-vibrating-pagers": {
     id: "visual-vibrating-pagers",
     deviceName: "Visual & Vibrating Ward Alert Pagers",
-    subtitle: "High-contrast LED strobe + haptic wristband & bedside pagers for Deaf patients",
+    subtitle: "High-contrast LED strobe + haptic wristband & bedside pagers for Deaf users",
     estimatedPriceRange: "₹4,800 – ₹16,500 ($60 – $200)",
     bulkPriceRange: "₹3,900 / unit (20-bed ward paging kit)",
     availabilityTypes: [
@@ -198,7 +197,7 @@ export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
       "Government / NGO Subsidized Schemes",
     ],
     subsidyNote:
-      "Recommended by NABH inclusive-hospital guidelines for emergency bays, maternity wards, and inpatient rooms serving Deaf or hard-of-hearing patients.",
+      "Recommended by NABH inclusive-hospital guidelines for emergency bays, maternity wards, and inpatient rooms serving Deaf or hard-of-hearing users.",
     channels: [
       {
         id: "ch-bellman",
@@ -238,7 +237,7 @@ export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
       "Government / NGO Subsidized Schemes",
     ],
     subsidyNote:
-      "Essential for quadriplegic, stroke-recovery, and motor-impaired patients who cannot press standard call buttons. Covered under hospital rehab equipment grants.",
+      "Essential for quadriplegic, stroke-recovery, and motor-impaired users who cannot press standard call buttons. Covered under hospital rehab equipment grants.",
     channels: [
       {
         id: "ch-ablenet",
@@ -274,7 +273,7 @@ export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
     bulkPriceRange: "₹1,450 / unit (Hospital 25+ ward kit procurement)",
     availabilityTypes: ["Retail", "Hospital Bulk Supply"],
     subsidyNote:
-      "Choose an upper-arm cuff clinically validated by AAMI / ESH standards; voice-readout models help low-vision and elderly patients monitor hypertension independently.",
+      "Choose an upper-arm cuff clinically validated by AAMI / ESH standards; voice-readout models help low-vision and elderly users monitor hypertension independently.",
     channels: [
       {
         id: "ch-omron-bp",
@@ -458,12 +457,12 @@ export const WHERE_TO_BUY_GUIDES: Record<string, WhereToBuyGuide> = {
 
 export const INITIAL_HOSPITAL_SPECIAL_DEVICES: HospitalSpecialDevice[] = [
   {
-    id: "hsd-vision-glasses",
+    id: "hsd-envision-glasses",
     guideId: "smart-vision-glasses",
     category: "Accessibility & Sensory",
-    name: "AI Smart Vision Glasses",
-    targetGroup: "Blind & Visually Impaired Patients",
-    clinicalUse: "Reads consent forms, medicine labels & guides hallway orientation via voice",
+    name: "Envision AI Smart Vision Glasses",
+    targetGroup: "Blind & Visually Impaired Users",
+    clinicalUse: "Reads consent forms, medicine labels & guides hallway orientation via real-time OCR voice",
     visualKey: "smart_vision_glasses",
     totalStock: 12,
     assignedUnits: 4,
@@ -472,130 +471,116 @@ export const INITIAL_HOSPITAL_SPECIAL_DEVICES: HospitalSpecialDevice[] = [
     lastAudited: "Today, 08:30 AM",
   },
   {
-    id: "hsd-hearing-aids",
+    id: "hsd-orcam-myeye",
+    guideId: "smart-vision-glasses",
+    category: "Accessibility & Sensory",
+    name: "OrCam MyEye Pro 3",
+    targetGroup: "Low-Vision & Blind Users",
+    clinicalUse: "Offline frame-mounted prescription reader and discharge sheet voice scanner",
+    visualKey: "bone_conduction_specs",
+    totalStock: 10,
+    assignedUnits: 3,
+    lowStockThreshold: 3,
+    wardLocation: "Ophthalmology & Outpatient Discharge Desk",
+    lastAudited: "Today, 08:40 AM",
+  },
+  {
+    id: "hsd-xrai-ar-specs",
+    guideId: "visual-vibrating-pagers",
+    category: "Accessibility & Sensory",
+    name: "XRAI Captioned AR Specs",
+    targetGroup: "Deaf & Hard-of-Hearing Users",
+    clinicalUse: "Projects real-time live captions of clinician consultations directly in the user's field of view",
+    visualKey: "bone_conduction_specs",
+    totalStock: 9,
+    assignedUnits: 4,
+    lowStockThreshold: 2,
+    wardLocation: "Emergency Consultation Bay 1–3",
+    lastAudited: "Today, 08:45 AM",
+  },
+  {
+    id: "hsd-phonak-lumity",
     guideId: "digital-hearing-aids",
     category: "Accessibility & Sensory",
-    name: "Digital Hearing Aids & Pocket Amplifiers",
-    targetGroup: "Hard-of-Hearing & Senior Patients",
-    clinicalUse: "Immediate bedside voice amplification during triage interviews & discharge briefings",
+    name: "Phonak Audéo Lumity BTE",
+    targetGroup: "Hard-of-Hearing & Senior Users",
+    clinicalUse: "Rechargeable Bluetooth BTE hearing aid & speech-in-noise clarity unit for noisy ER bays",
     visualKey: "digital_hearing_aid",
     totalStock: 18,
-    assignedUnits: 15,
+    assignedUnits: 12,
     lowStockThreshold: 4,
     wardLocation: "ER Bay 1–4 & Geriatric Ward",
     lastAudited: "Today, 09:00 AM",
   },
   {
-    id: "hsd-bone-conduction",
+    id: "hsd-oticon-intent",
+    guideId: "digital-hearing-aids",
+    category: "Accessibility & Sensory",
+    name: "Oticon Intent miniRITE",
+    targetGroup: "Hard-of-Hearing Users",
+    clinicalUse: "LE Audio directional hearing machine supporting bedside telehealth and ward alerts",
+    visualKey: "digital_hearing_aid",
+    totalStock: 14,
+    assignedUnits: 8,
+    lowStockThreshold: 3,
+    wardLocation: "ENT & Inpatient Audiology Store",
+    lastAudited: "Today, 08:50 AM",
+  },
+  {
+    id: "hsd-shokz-opencomm2",
     guideId: "bone-conduction-headsets",
     category: "Accessibility & Sensory",
-    name: "Bone-Conduction Audio Headsets",
-    targetGroup: "Conductive Hearing Loss & Low-Vision Patients",
-    clinicalUse: "Sanitizable open-ear directional audio cues for diagnostics & imaging prep",
+    name: "Shokz OpenComm2 Bone-Conduction Headset",
+    targetGroup: "Conductive Hearing Loss & Low-Vision Users",
+    clinicalUse: "Sanitizable open-ear directional audio cues for diagnostics, MRI prep & hands-free voice triage",
     visualKey: "bone_conduction_specs",
-    totalStock: 10,
-    assignedUnits: 3,
+    totalStock: 12,
+    assignedUnits: 5,
     lowStockThreshold: 3,
-    wardLocation: "Diagnostics & Outpatient Reception",
+    wardLocation: "Diagnostics & Radiology Reception",
     lastAudited: "Today, 07:45 AM",
   },
   {
-    id: "hsd-visual-pagers",
-    guideId: "visual-vibrating-pagers",
-    category: "Accessibility & Sensory",
-    name: "Visual & Vibrating Ward Alert Pagers",
-    targetGroup: "Deaf & Non-Auditory Patients",
-    clinicalUse: "Flashing LED & gentle wrist vibration alerts for medication rounds, doctor arrival & fire alarms",
-    visualKey: "digital_hearing_aid",
-    totalStock: 14,
-    assignedUnits: 14,
-    lowStockThreshold: 3,
-    wardLocation: "Inpatient General & Maternity Wards",
-    lastAudited: "Today, 08:15 AM",
-  },
-  {
-    id: "hsd-voice-switches",
+    id: "hsd-ablenet-blue2",
     guideId: "hands-free-voice-switches",
     category: "Accessibility & Sensory",
-    name: "Hands-Free Voice Call Switches",
-    targetGroup: "Motor-Impaired, Post-Stroke & ICU Patients",
-    clinicalUse: "Zero-touch voice & proximity triggers connected to ward nurse-call & emergency SOS",
+    name: "AbleNet Blue2 FT Switch",
+    targetGroup: "Motor-Impaired, Post-Stroke & ICU Users",
+    clinicalUse: "Feather-touch wireless Bluetooth dual accessibility switch for nurse-call & SOS activation",
     visualKey: "mobility_assist_aid",
-    totalStock: 8,
-    assignedUnits: 6,
+    totalStock: 10,
+    assignedUnits: 7,
     lowStockThreshold: 3,
     wardLocation: "Neuro ICU & Stroke Rehab Unit",
     lastAudited: "Today, 09:10 AM",
   },
   {
-    id: "hsd-bp-monitor",
-    guideId: "bp-monitor",
-    category: "Vitals & Health Monitoring",
-    name: "Digital Blood Pressure (BP) Monitor",
-    targetGroup: "ER Triage, Cardiology & Hypertension Wards",
-    clinicalUse: "Upper-arm automatic BP cuff with talking voice readout for rapid systolic/diastolic checks",
-    visualKey: "bp_monitor",
-    totalStock: 26,
-    assignedUnits: 18,
-    lowStockThreshold: 5,
-    wardLocation: "ER Triage Desk & Cardiology OPD",
-    lastAudited: "Today, 09:15 AM",
-  },
-  {
-    id: "hsd-pulse-oximeter",
-    guideId: "pulse-oximeter",
-    category: "Vitals & Health Monitoring",
-    name: "Fingertip Pulse Oximeter (SpO2 & Heart Rate)",
-    targetGroup: "ER Respiratory, Pulmonology & Pediatric Wards",
-    clinicalUse: "Instant bedside SpO2 oxygen saturation and BPM screening with low-oxygen alert",
-    visualKey: "pulse_oximeter",
-    totalStock: 34,
-    assignedUnits: 29,
-    lowStockThreshold: 6,
-    wardLocation: "ER Bay 1–6 & Respiratory Isolation",
-    lastAudited: "Today, 09:20 AM",
-  },
-  {
-    id: "hsd-glucometer",
-    guideId: "glucometer",
-    category: "Vitals & Health Monitoring",
-    name: "Blood Glucose Monitor (Glucometer)",
-    targetGroup: "Diabetic Emergency, Maternity & General Wards",
-    clinicalUse: "5-second point-of-care capillary glucose testing for hypo/hyperglycemia triage",
-    visualKey: "glucometer",
-    totalStock: 20,
-    assignedUnits: 12,
-    lowStockThreshold: 4,
-    wardLocation: "Endocrinology & ER Point-of-Care Cart",
-    lastAudited: "Today, 08:50 AM",
-  },
-  {
-    id: "hsd-ir-thermometer",
-    guideId: "ir-thermometer",
-    category: "Vitals & Health Monitoring",
-    name: "Digital / Infrared Thermometer",
-    targetGroup: "Fever Triage, Pediatric & Infection Control",
-    clinicalUse: "1-second contactless forehead temperature screening with color-coded fever backlight",
-    visualKey: "ir_thermometer",
-    totalStock: 28,
-    assignedUnits: 16,
-    lowStockThreshold: 5,
-    wardLocation: "Main Reception, ER & Pediatric Bay",
-    lastAudited: "Today, 08:40 AM",
-  },
-  {
-    id: "hsd-nebulizer-ecg",
-    guideId: "nebulizer-ecg",
-    category: "Vitals & Health Monitoring",
-    name: "Portable Nebulizer & Compact ECG Monitor",
-    targetGroup: "Asthma/COPD Airway Relief & Cardiac Triage",
-    clinicalUse: "Portable mesh bronchodilator nebulizer paired with 30-second single-lead ECG screening",
-    visualKey: "nebulizer_ecg",
-    totalStock: 14,
-    assignedUnits: 11,
+    id: "hsd-wewalk-cane",
+    guideId: "hands-free-voice-switches",
+    category: "Accessibility & Sensory",
+    name: "WeWalk Smart Ultrasonic Cane",
+    targetGroup: "Blind & Mobility-Assisted Users",
+    clinicalUse: "Ultrasonic overhead obstacle detection and haptic hallway navigation during hospital transit",
+    visualKey: "mobility_assist_aid",
+    totalStock: 11,
+    assignedUnits: 4,
     lowStockThreshold: 3,
-    wardLocation: "ER Asthma Bay & Chest Pain Fast-Track",
-    lastAudited: "Today, 09:05 AM",
+    wardLocation: "Main Lobby Accessibility Concierge",
+    lastAudited: "Today, 08:20 AM",
+  },
+  {
+    id: "hsd-safestep-beacon",
+    guideId: "visual-vibrating-pagers",
+    category: "Accessibility & Sensory",
+    name: "SafeStep Haptic Fall Beacon",
+    targetGroup: "Elderly, Fall-Risk & Deaf Users",
+    clinicalUse: "Accelerometer fall-detection beacon with vibrating ward alert & one-press guardian SOS trigger",
+    visualKey: "mobility_assist_aid",
+    totalStock: 14,
+    assignedUnits: 14,
+    lowStockThreshold: 3,
+    wardLocation: "Inpatient General, Ortho & Geriatric Wards",
+    lastAudited: "Today, 08:15 AM",
   },
 ];
 
@@ -725,15 +710,6 @@ export function loadHospitalSpecialDevices(
   try {
     const raw = storage.getItem(HOSPITAL_STOCK_KEY);
     if (!raw) {
-      const legacyRaw = storage.getItem(LEGACY_HOSPITAL_STOCK_KEY);
-      if (legacyRaw) {
-        const legacyParsed = JSON.parse(legacyRaw) as HospitalSpecialDevice[];
-        if (Array.isArray(legacyParsed) && legacyParsed.length > 0) {
-          const merged = mergeMissingInitialDevices(legacyParsed);
-          storage.setItem(HOSPITAL_STOCK_KEY, JSON.stringify(merged));
-          return merged;
-        }
-      }
       storage.setItem(
         HOSPITAL_STOCK_KEY,
         JSON.stringify(INITIAL_HOSPITAL_SPECIAL_DEVICES)
@@ -742,7 +718,12 @@ export function loadHospitalSpecialDevices(
     }
     const parsed = JSON.parse(raw) as HospitalSpecialDevice[];
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return mergeMissingInitialDevices(parsed);
+      const onlyAssistive = parsed.filter(
+        (item) => (item.category || "Accessibility & Sensory") === "Accessibility & Sensory"
+      );
+      if (onlyAssistive.length > 0) {
+        return mergeMissingInitialDevices(onlyAssistive);
+      }
     }
     return INITIAL_HOSPITAL_SPECIAL_DEVICES.map((d) => ({ ...d }));
   } catch {

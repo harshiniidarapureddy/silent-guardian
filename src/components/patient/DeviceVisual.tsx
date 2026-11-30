@@ -4,12 +4,22 @@ import smartVisionGlassesImg from "../../assets/images/smart_vision_glasses_1795
 import boneConductionSpecsImg from "../../assets/images/bone_conduction_specs_1795253463508.jpg";
 import digitalHearingAidImg from "../../assets/images/digital_hearing_aid_1795253471964.jpg";
 import mobilityAssistAidImg from "../../assets/images/mobility_assist_aid_1795253458424.jpg";
+import bpMonitorImg from "../../assets/images/real_device_bp_monitor_1795631315849.jpg";
+import pulseOximeterImg from "../../assets/images/real_device_pulse_oximeter_1795631323745.jpg";
+import glucometerImg from "../../assets/images/real_device_glucometer_1795631325586.jpg";
+import irThermometerImg from "../../assets/images/real_device_thermometer_1795631325516.jpg";
+import nebulizerEcgImg from "../../assets/images/real_device_nebulizer_ecg_1795631407549.jpg";
 
-export const DEVICE_VISUAL_ASSETS: Partial<Record<AssistiveDeviceVisualKey, string>> = {
+export const DEVICE_VISUAL_ASSETS: Record<AssistiveDeviceVisualKey, string> = {
   smart_vision_glasses: smartVisionGlassesImg,
   bone_conduction_specs: boneConductionSpecsImg,
   digital_hearing_aid: digitalHearingAidImg,
   mobility_assist_aid: mobilityAssistAidImg,
+  bp_monitor: bpMonitorImg,
+  pulse_oximeter: pulseOximeterImg,
+  glucometer: glucometerImg,
+  ir_thermometer: irThermometerImg,
+  nebulizer_ecg: nebulizerEcgImg,
 };
 
 function ClinicalVitalsIllustration({
@@ -334,6 +344,7 @@ export function DeviceVisual({
           src={src}
           alt={alt}
           loading="lazy"
+          referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
           className="w-full h-full object-cover"
         />

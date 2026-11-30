@@ -5,6 +5,7 @@ import {
   Captions,
   CheckCircle2,
   FileText,
+  Film,
   Globe,
   Maximize2,
   Minimize2,
@@ -13,12 +14,15 @@ import {
   RotateCcw,
   RotateCw,
   ShieldCheck,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
+  XCircle,
 } from "lucide-react";
 import {
   AWARENESS_LANGUAGES,
+  buildSafeYoutubeEmbedUrl,
   formatVideoTime,
   getActiveChapterAndCaption,
   type AwarenessLanguageCode,
@@ -61,6 +65,7 @@ export function CinemaVideoPlayerModal({
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(
     []
   );
+  const [playerMode, setPlayerMode] = useState<"real" | "interactive">("real");
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastSpokenKeyRef = useRef<string>("");
@@ -181,7 +186,7 @@ export function CinemaVideoPlayerModal({
     [availableVoices, stopNarration]
   );
 
-  // Reset player state cleanly when opening a new video (starts in Ready-to-Play or resumes cleanly)
+  // Reset player state cleanly when opening a new video
   useEffect(() => {
     if (!video) {
       stopNarration();
@@ -190,17 +195,25 @@ export function CinemaVideoPlayerModal({
     const validLang = video.languages.includes(initialLanguage)
       ? initialLanguage
       : video.languages[0] || "en";
+    const hasEmbed = Boolean(buildSafeYoutubeEmbedUrl(video.youtubeEmbedId));
     setLanguage(validLang);
     setCurrentTime(0);
-    setIsPlaying(true);
     setCaptionsEnabled(true);
     setMuted(false);
     setVolume(1);
     setActiveBottomTab("chapters");
     lastSpokenKeyRef.current = "";
 
-    // Speak immediately inside open gesture turn
-    speakChapterNow(video, 0, validLang, 1, 1, false);
+    if (hasEmbed) {
+      // Start in Watch Real Video mode cleanly without overlapping browser SpeechSynthesis
+      stopNarration();
+      setPlayerMode("real");
+      setIsPlaying(false);
+    } else {
+      setPlayerMode("interactive");
+      setIsPlaying(true);
+      speakChapterNow(video, 0, validLang, 1, 1, false);
+    }
 
     return () => {
       stopNarration();
@@ -275,9 +288,9 @@ export function CinemaVideoPlayerModal({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Playback timer loop synchronized with chapter timeline
+  // Playback timer loop synchronized with chapter timeline (interactive guide mode only)
   useEffect(() => {
-    if (!video || !isPlaying) return;
+    if (!video || !isPlaying || playerMode !== "interactive") return;
     const tickMs = 250;
     const timer = window.setInterval(() => {
       setCurrentTime((prev) => {
@@ -291,7 +304,7 @@ export function CinemaVideoPlayerModal({
       });
     }, tickMs);
     return () => window.clearInterval(timer);
-  }, [video, isPlaying, playbackRate, stopNarration]);
+  }, [video, isPlaying, playbackRate, stopNarration, playerMode]);
 
   const activeInfo = useMemo(() => {
     if (!video) return null;
@@ -300,7 +313,7 @@ export function CinemaVideoPlayerModal({
 
   // Trigger voice narration automatically when advancing into a new chapter while playing
   useEffect(() => {
-    if (!video || !activeInfo) return;
+    if (!video || !activeInfo || playerMode !== "interactive") return;
     if (!isPlaying || muted || volume <= 0.01) {
       return;
     }
@@ -317,6 +330,7 @@ export function CinemaVideoPlayerModal({
     playbackRate,
     currentTime,
     speakChapterNow,
+    playerMode,
   ]);
 
   if (!video || !activeInfo) return null;
@@ -329,6 +343,23 @@ export function CinemaVideoPlayerModal({
   const currentLangMeta =
     AWARENESS_LANGUAGES.find((l) => l.code === language) || AWARENESS_LANGUAGES[0];
   const sceneType = inferClinicalSceneType(video);
+
+  const embedUrl = buildSafeYoutubeEmbedUrl(video.youtubeEmbedId);
+  const hasEmbeddedVideo = Boolean(embedUrl);
+
+  const handleSwitchPlayerMode = (nextMode: "real" | "interactive") => {
+    if (nextMode === "real" && !hasEmbeddedVideo) return;
+    if (nextMode === "real") {
+      stopNarration();
+      setIsPlaying(false);
+      setPlayerMode("real");
+    } else {
+      setPlayerMode("interactive");
+      setIsPlaying(true);
+      lastSpokenKeyRef.current = "";
+      speakChapterNow(video, currentTime, language, playbackRate, volume, muted);
+    }
+  };
 
   // Synchronous Play / Pause handler (guarantees browser audio unlock on click)
   const handleTogglePlay = () => {
@@ -352,7 +383,7 @@ export function CinemaVideoPlayerModal({
     const clamped = Math.max(0, Math.min(video.durationSec, nextSec));
     setCurrentTime(clamped);
     lastSpokenKeyRef.current = "";
-    if (isPlaying) {
+    if (playerMode === "interactive" && isPlaying) {
       speakChapterNow(video, clamped, language, playbackRate, volume, muted);
     } else {
       stopNarration();
@@ -361,16 +392,18 @@ export function CinemaVideoPlayerModal({
 
   const handleJumpChapter = (startSec: number) => {
     setCurrentTime(startSec);
-    setIsPlaying(true);
     lastSpokenKeyRef.current = "";
-    speakChapterNow(video, startSec, language, playbackRate, volume, muted);
+    if (playerMode === "interactive") {
+      setIsPlaying(true);
+      speakChapterNow(video, startSec, language, playbackRate, volume, muted);
+    }
   };
 
   const handleLanguageChange = (nextLang: AwarenessLanguageCode) => {
     stopNarration();
     lastSpokenKeyRef.current = "";
     setLanguage(nextLang);
-    if (isPlaying) {
+    if (playerMode === "interactive" && isPlaying) {
       speakChapterNow(video, currentTime, nextLang, playbackRate, volume, muted);
     }
   };
@@ -474,11 +507,127 @@ export function CinemaVideoPlayerModal({
           </button>
         </div>
 
+        {/* Player Mode Switcher Bar (In-Place Embedded Video vs Interactive 6-Language Guide) */}
+        <div className="px-5 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div
+            role="tablist"
+            aria-label="Video playback mode"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-950 border border-slate-800"
+          >
+            {hasEmbeddedVideo && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={playerMode === "real"}
+                data-testid="cinema-mode-real-btn"
+                onClick={() => handleSwitchPlayerMode("real")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  playerMode === "real"
+                    ? "bg-teal-600 text-white shadow-sm"
+                    : "text-slate-300 hover:text-white hover:bg-slate-800"
+                }`}
+              >
+                <Film size={13} aria-hidden="true" />
+                <span>Watch Real Video</span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={playerMode === "interactive"}
+              data-testid="cinema-mode-interactive-btn"
+              onClick={() => handleSwitchPlayerMode("interactive")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                playerMode === "interactive"
+                  ? "bg-teal-600 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white hover:bg-slate-800"
+              }`}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Interactive Native-Language Guide</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-slate-300">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800">
+              <Globe size={12} className="text-teal-400" aria-hidden="true" />
+              <span>
+                {playerMode === "real"
+                  ? "Playing inline inside Care Preempt · 6-language transcript below"
+                  : `Live ${currentLangMeta.label} voice narration & captions`}
+              </span>
+            </span>
+          </div>
+        </div>
+
         {/* Scrollable Content: Stage + Chapters/Transcript */}
         <div className="flex-1 overflow-y-auto">
-          {/* 16:9 Cinema Animated Clinical Viewport */}
+          {playerMode === "real" && hasEmbeddedVideo ? (
+            <div className="bg-slate-950">
+              {/* Strictly In-Place Embedded 16:9 Video Frame (Zero External Links) */}
+              <div
+                ref={stageRef}
+                data-testid="cinema-real-video-stage"
+                className="relative aspect-video w-full bg-black overflow-hidden"
+              >
+                <iframe
+                  src={embedUrl}
+                  title={video.title}
+                  data-testid="cinema-youtube-iframe"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  className="w-full h-full border-0"
+                />
+              </div>
+
+              {/* Quick DO THIS / AVOID Summary Bar directly under real video */}
+              {(activeInfo.chapter.doAction || activeInfo.chapter.avoidAction) && (
+                <div className="px-5 py-3 bg-slate-900 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {activeInfo.chapter.doAction && (
+                    <div
+                      data-testid="cinema-do-action"
+                      className="px-3 py-2 rounded-xl bg-emerald-950/85 border border-emerald-500/40 text-emerald-50 text-xs font-medium flex items-start gap-2"
+                    >
+                      <CheckCircle2
+                        size={15}
+                        className="text-emerald-400 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="leading-snug">
+                        <strong className="text-emerald-300 uppercase tracking-wide mr-1.5">
+                          DO THIS:
+                        </strong>
+                        {activeInfo.chapter.doAction}
+                      </span>
+                    </div>
+                  )}
+                  {activeInfo.chapter.avoidAction && (
+                    <div
+                      data-testid="cinema-avoid-action"
+                      className="px-3 py-2 rounded-xl bg-rose-950/85 border border-rose-500/40 text-rose-50 text-xs font-medium flex items-start gap-2"
+                    >
+                      <XCircle
+                        size={15}
+                        className="text-rose-400 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="leading-snug">
+                        <strong className="text-rose-300 uppercase tracking-wide mr-1.5">
+                          AVOID:
+                        </strong>
+                        {activeInfo.chapter.avoidAction}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+          /* 16:9 Cinema Animated Clinical Viewport */
           <div
             ref={stageRef}
+            data-testid="cinema-interactive-stage"
             className="relative aspect-video w-full bg-slate-950 overflow-hidden select-none group"
           >
             {/* Live 60fps Animated Clinical Action Canvas */}
@@ -495,13 +644,22 @@ export function CinemaVideoPlayerModal({
             {/* Measured Bottom Scrim for Captions & Controls Legibility */}
             <div className="absolute inset-0 z-20 bg-gradient-to-t from-slate-950/95 via-transparent to-slate-950/45 pointer-events-none" />
 
-            {/* Top HUD inside frame: Active Chapter Scene & Visible Audio/Volume Indicator */}
+            {/* Top HUD inside frame: Active Step Scene & Visible Audio/Volume Indicator */}
             <div className="absolute top-3.5 left-4 right-4 z-30 flex items-center justify-between gap-3 pointer-events-none">
-              <div className="px-3 py-1.5 rounded-lg bg-slate-950/80 backdrop-blur-md border border-white/10 text-xs text-slate-100 flex items-center gap-2 max-w-[65%]">
-                <span className="font-mono text-teal-400 font-bold shrink-0">
-                  CH {activeInfo.chapterIndex + 1}/{video.chapters.length}
+              <div
+                data-testid="cinema-step-indicator"
+                className="px-3 py-1.5 rounded-lg bg-slate-950/85 backdrop-blur-md border border-teal-400/30 text-xs text-slate-100 flex items-center gap-2 max-w-[65%] shadow-md"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isPlaying ? "bg-emerald-400 animate-pulse" : "bg-slate-400"
+                  }`}
+                />
+                <span className="font-mono text-teal-300 font-extrabold shrink-0">
+                  STEP {activeInfo.chapterIndex + 1} OF {video.chapters.length}
                 </span>
-                <span className="truncate font-medium">
+                <span className="text-slate-500" aria-hidden="true">·</span>
+                <span className="truncate font-semibold text-white">
                   {activeInfo.chapter.title}
                 </span>
               </div>
@@ -576,16 +734,58 @@ export function CinemaVideoPlayerModal({
               )}
             </button>
 
-            {/* Bottom Overlay: High-Contrast Synchronized Captions (CC) + Player Controls */}
-            <div className="absolute bottom-0 inset-x-0 z-30 px-4 pb-3 pt-6 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent space-y-2.5">
+            {/* Bottom Overlay: Clear DO THIS / AVOID Callouts + High-Contrast Captions (CC) + Player Controls */}
+            <div className="absolute bottom-0 inset-x-0 z-30 px-4 pb-3 pt-6 bg-gradient-to-t from-slate-950 via-slate-950/92 to-transparent space-y-2">
+              {/* High-Contrast DO THIS / AVOID Visual Action Callouts */}
+              {(activeInfo.chapter.doAction || activeInfo.chapter.avoidAction) && (
+                <div className="mx-auto max-w-4xl grid grid-cols-1 sm:grid-cols-2 gap-2 pointer-events-none">
+                  {activeInfo.chapter.doAction && (
+                    <div
+                      data-testid="cinema-do-action"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-950/90 border border-emerald-400/55 text-emerald-50 text-xs font-semibold flex items-start gap-2 shadow-md"
+                    >
+                      <CheckCircle2
+                        size={15}
+                        className="text-emerald-400 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="leading-snug">
+                        <strong className="text-emerald-300 uppercase tracking-wide mr-1.5">
+                          DO THIS:
+                        </strong>
+                        {activeInfo.chapter.doAction}
+                      </span>
+                    </div>
+                  )}
+                  {activeInfo.chapter.avoidAction && (
+                    <div
+                      data-testid="cinema-avoid-action"
+                      className="px-3 py-1.5 rounded-lg bg-rose-950/90 border border-rose-400/55 text-rose-50 text-xs font-semibold flex items-start gap-2 shadow-md"
+                    >
+                      <XCircle
+                        size={15}
+                        className="text-rose-400 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="leading-snug">
+                        <strong className="text-rose-300 uppercase tracking-wide mr-1.5">
+                          AVOID:
+                        </strong>
+                        {activeInfo.chapter.avoidAction}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* High-Contrast Synchronized Closed Captions */}
               {captionsEnabled && (
                 <div
                   data-testid="cinema-live-caption"
                   aria-live="polite"
-                  className="mx-auto max-w-3xl text-center"
+                  className="mx-auto max-w-4xl text-center"
                 >
-                  <div className="inline-block px-4 py-2 rounded-lg bg-black/85 border border-white/15 text-white text-sm sm:text-base font-medium leading-snug shadow-lg">
+                  <div className="inline-block px-4 py-2 rounded-lg bg-slate-950/95 border border-white/25 text-white text-base sm:text-lg font-semibold leading-snug shadow-lg">
                     {activeInfo.caption}
                   </div>
                 </div>
@@ -783,6 +983,7 @@ export function CinemaVideoPlayerModal({
               </div>
             </div>
           </div>
+          )}
 
           {/* Below-Player Chapters & Synchronized Transcript Panel */}
           <div className="bg-white text-slate-900 p-5 sm:p-6 space-y-5">
@@ -858,7 +1059,7 @@ export function CinemaVideoPlayerModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-bold text-teal-800 tabular-nums">
-                          {formatVideoTime(ch.startSec)} – {formatVideoTime(ch.endSec)}
+                          STEP {idx + 1} · {formatVideoTime(ch.startSec)} – {formatVideoTime(ch.endSec)}
                         </span>
                         {isCurrent && (
                           <span className="text-[11px] font-semibold text-teal-800 inline-flex items-center gap-1">
@@ -868,11 +1069,27 @@ export function CinemaVideoPlayerModal({
                         )}
                       </div>
                       <div className="font-display text-sm font-bold text-slate-900 mt-1">
-                        {idx + 1}. {ch.title}
+                        {ch.title}
                       </div>
                       <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                         {ch.keyTakeaway}
                       </p>
+                      {(ch.doAction || ch.avoidAction) && (
+                        <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1 text-[11px]">
+                          {ch.doAction && (
+                            <div className="text-emerald-800 font-medium flex items-start gap-1.5">
+                              <CheckCircle2 size={12} className="text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                              <span><strong>Do:</strong> {ch.doAction}</span>
+                            </div>
+                          )}
+                          {ch.avoidAction && (
+                            <div className="text-rose-800 font-medium flex items-start gap-1.5">
+                              <XCircle size={12} className="text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                              <span><strong>Avoid:</strong> {ch.avoidAction}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </button>
                   );
                 })}

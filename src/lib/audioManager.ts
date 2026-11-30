@@ -99,18 +99,45 @@ export async function checkMicrophonePermissionState(): Promise<'granted' | 'den
  */
 export class LiveAudioAnalyzer {
   private stream: MediaStream | null = null;
+  private ownsStream = false;
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private dataArray: Uint8Array | null = null;
 
+  /**
+   * Attaches the frequency analyser to an already-open MediaStream (e.g. from MediaRecorder)
+   * without acquiring a second microphone lock and without taking ownership of its tracks.
+   */
+  attachStream(existingStream: MediaStream): boolean {
+    this.stop();
+    try {
+      this.stream = existingStream;
+      this.ownsStream = false;
+      this.audioCtx = getAudioContext();
+      if (this.audioCtx) {
+        this.analyser = this.audioCtx.createAnalyser();
+        this.analyser.fftSize = 64;
+        this.analyser.smoothingTimeConstant = 0.8;
+        this.source = this.audioCtx.createMediaStreamSource(existingStream);
+        this.source.connect(this.analyser);
+        this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+      }
+      return true;
+    } catch {
+      this.stop();
+      return false;
+    }
+  }
+
   async start(): Promise<boolean> {
+    this.stop();
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error("getUserMedia unsupported");
+        return false;
       }
 
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -118,19 +145,22 @@ export class LiveAudioAnalyzer {
         },
       });
 
+      this.stream = stream;
+      this.ownsStream = true;
       this.audioCtx = getAudioContext();
       if (this.audioCtx) {
         this.analyser = this.audioCtx.createAnalyser();
         this.analyser.fftSize = 64;
         this.analyser.smoothingTimeConstant = 0.8;
-        this.source = this.audioCtx.createMediaStreamSource(this.stream);
+        this.source = this.audioCtx.createMediaStreamSource(stream);
         this.source.connect(this.analyser);
         this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
       }
 
       return true;
-    } catch (e) {
-      console.error("Microphone capture start failed:", e);
+    } catch {
+      // Expected when microphone permission is denied or unavailable in embedded iframes.
+      // Return false cleanly so the caller surfaces a human-readable UI status without console noise.
       this.stop();
       return false;
     }
@@ -156,12 +186,23 @@ export class LiveAudioAnalyzer {
   }
 
   stop() {
-    if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
-      this.stream = null;
+    if (this.stream && this.ownsStream) {
+      this.stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      });
     }
+    this.stream = null;
+    this.ownsStream = false;
     if (this.source) {
-      this.source.disconnect();
+      try {
+        this.source.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
       this.source = null;
     }
     this.analyser = null;

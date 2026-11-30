@@ -10,7 +10,7 @@ import {
   Activity, Network, CheckCircle2, MessageSquareText, BookOpen, ShieldAlert,
   FileText, AlertTriangle, X, ShieldCheck, Lock, KeyRound, Shield, Search,
   Download, RefreshCw, Smartphone, Eye, Check, FileSpreadsheet, Filter, ChevronLeft, ChevronRight, Hash,
-  BedDouble, Truck, Siren, MapPin, Star, Radio, Server, Database, Globe2, HeartHandshake
+  BedDouble, Truck, Siren, MapPin, Star, Radio, Server, Database, Globe2, HeartHandshake, Pill, Stethoscope
 } from "lucide-react";
 
 import DashShell, { NavItem } from "../components/DashShell";
@@ -20,9 +20,16 @@ import { TwoFactorModal } from "../components/admin/TwoFactorModal";
 import { AdminAccessibilityOverview } from "../components/admin/AdminAccessibilityOverview";
 import { AdminOrganRegistryTab } from "../components/admin/AdminOrganRegistryTab";
 import { AdminAwarenessHub } from "../components/admin/AdminAwarenessHub";
+import { AdminMedicinesMachinesMaster } from "../components/admin/AdminMedicinesMachinesMaster";
+import {
+  getHospitalFacilityVisual,
+  getHospitalFallbackVisual,
+} from "../lib/hospitalImages";
+import { resolveRealAssetUrl } from "../components/shared/realAssetResolver";
 
 const NAV: NavItem[] = [
   { key: "overview", to: "/admin", label: "Network Analytics", icon: Activity, exact: true },
+  { key: "medicines-machines", to: "/admin/medicines-machines", label: "Medicines & Machines", icon: Pill },
   { key: "organ-registry", to: "/admin/organ-registry", label: "Organ Donation Registry", icon: HeartHandshake },
   { key: "verify", to: "/admin/verify", label: "Verification Queue", icon: CheckCircle2 },
   { key: "audit", to: "/admin/audit", label: "Security Audit Logs", icon: ShieldCheck },
@@ -52,6 +59,8 @@ function Overview() {
   const cards = [
     { l: "Connected Hospitals", v: (n.hospitals_active || 445) + (n.hospitals_pending || 75), sub: `${n.hospitals_active || 445} verified · ${n.hospitals_pending || 75} pending`, icon: Network, c: "teal" },
     { l: "Monitored Inpatient Beds", v: (n.total_beds_monitored || 18420).toLocaleString(), sub: "ICU utilization at 74.2%", icon: BedDouble, c: "teal" },
+    { l: "Active Medication Plans", v: "6,420", sub: "96.4% mL dosage adherence", icon: Pill, c: "teal" },
+    { l: "Medical & Assistive Devices", v: "3,180", sub: "Smart glasses, BP & SpO2 synced", icon: Stethoscope, c: "teal" },
     { l: "Ambulance Fleet Deployed", v: n.ambulances_active || 520, sub: `${n.ambulances_on_road || 148} active dispatches right now`, icon: Truck, c: "amber" },
     { l: "Registered Community", v: (n.patients || 1840).toLocaleString(), sub: `${n.guardians || 342} active guardians registered`, icon: Activity, c: "teal" },
     { l: "Blood Donor Network", v: n.blood_donors || 580, sub: "Supply index: 94.6% (Optimal)", icon: HeartPulseIcon, c: "red" },
@@ -87,20 +96,20 @@ function Overview() {
           <Globe2 size={360} className="text-white" />
         </div>
         <div className="relative z-10 max-w-2xl">
-          <div className="flex items-center gap-2">
-            <span className="text-xs uppercase tracking-[0.2em] font-bold text-teal-400">
-              Platform Command & Telemetry Center
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xs uppercase tracking-[0.16em] font-semibold text-teal-400">
+              Platform Command &amp; Telemetry Center
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              Live Grid 99.98% Up
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="text-xs font-mono text-emerald-300 tabular-nums">
+              Grid Uptime 99.98%
             </span>
           </div>
           <h2 className="font-display mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Silent Guardian · National Health Infrastructure Grid
+            Care Preempt · National Health Infrastructure Grid
           </h2>
           <p className="mt-2 text-slate-300 text-sm leading-relaxed">
-            Real-time telemetry aggregating 520+ verified trauma centers, automated ambulance traffic clearing corridors, donor-patient matching pipelines, and 2FA cryptographically audited medical dispatch.
+            Real-time telemetry aggregating 520+ verified trauma centers, automated ambulance traffic clearing corridors, donor-user matching pipelines, and 2FA cryptographically audited medical dispatch.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Button
@@ -124,7 +133,7 @@ function Overview() {
       </div>
 
       {/* KPI Stat Cards */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="admin-kpi-grid">
         {cards.map((c) => {
           const Icon = c.icon;
           const tone = tones[c.c];
@@ -344,32 +353,50 @@ function Verify() {
         </div>
       ) : (
         <div className="space-y-4">
-          {items.map((h) => (
-            <div key={h.id} className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-display font-bold text-base text-slate-900 truncate">
-                    {h.name}
-                  </h3>
-                  <Badge variant="outline" className="text-[10px] text-amber-700 bg-amber-50">
-                    Audit Pending
-                  </Badge>
-                </div>
-                <div className="text-xs text-slate-500 mt-1">
-                  {h.city} · {h.address} · Phone: {h.phone}
-                </div>
-                <div className="text-xs text-slate-600 mt-2 flex flex-wrap gap-1.5">
-                  <span className="font-medium">Specialties:</span>
-                  {h.specialties?.slice(0, 4).map((s) => (
-                    <span key={s} className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px]">
-                      {s}
+          {items.map((h, idx) => {
+            const visual = getHospitalFacilityVisual(h.id, idx);
+            return (
+              <div key={h.id} className="rounded-2xl bg-white border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+                <div className="flex items-start gap-4 flex-1 min-w-0">
+                  <div className="relative w-28 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shrink-0 hidden sm:block">
+                    <img
+                      src={resolveRealAssetUrl(visual.dataUri)}
+                      alt={`${h.name} — ${visual.wingType} in ${h.city}`}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = getHospitalFallbackVisual();
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-[9px] font-semibold text-teal-200">
+                      {visual.statusTag}
                     </span>
-                  ))}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display font-bold text-base text-slate-900 truncate">
+                        {h.name}
+                      </h3>
+                      <Badge variant="outline" className="text-[10px] text-amber-700 bg-amber-50">
+                        Audit Pending
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      {h.city} · {h.address} · Phone: {h.phone}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-2 flex flex-wrap gap-1.5">
+                      <span className="font-medium">Specialties:</span>
+                      {h.specialties?.slice(0, 4).map((s) => (
+                        <span key={s} className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px]">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1.5">
+                      Reported Capacity: {h.available_beds} beds ({h.icu_available} ICU, {h.er_available} ER)
+                    </div>
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-1.5">
-                  Reported Capacity: {h.available_beds} beds ({h.icu_available} ICU, {h.er_available} ER)
-                </div>
-              </div>
 
               {/* Three Verification Actions with 2FA Protection */}
               <div className="flex flex-wrap items-center gap-2">
@@ -396,8 +423,9 @@ function Verify() {
                   Reject
                 </Button>
               </div>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -443,7 +471,7 @@ function Verify() {
                   </label>
                   <label className="flex items-center gap-2">
                     <input type="checkbox" defaultChecked className="rounded text-teal-600" />
-                    <span>ICU Nurse-to-Patient Ratio & Intensivist Accreditation</span>
+                    <span>ICU Nurse-to-User Ratio &amp; Intensivist Accreditation</span>
                   </label>
                 </div>
               </div>
@@ -676,7 +704,7 @@ function AuditLogs() {
             >
               <option value="all">All Categories ({logs.length})</option>
               <option value="Authentication">Authentication</option>
-              <option value="Patient Records">Patient Records</option>
+              <option value="Patient Records">User Health Records</option>
               <option value="Dispatch & Fleet">Dispatch & Fleet</option>
               <option value="Hospital Facility">Hospital Facility</option>
               <option value="Security Policy">Security Policy</option>
@@ -1128,7 +1156,7 @@ function AwarenessManager() {
         status: "authorized",
         details: `Published in ${form.language} (${form.category})`,
       });
-      toast.success("Health advisory verified with 2FA and broadcasted immediately to patient feeds!");
+      toast.success("Health advisory verified with 2FA and broadcasted immediately to user feeds!");
       setForm({ title: "", body: "", language: "en", category: "Emergency First Aid" });
     } catch {
       toast.error("Failed to publish awareness advisory");
@@ -1587,7 +1615,7 @@ function Feedback() {
         <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
           {[
             { id: "all", label: "All Contributors" },
-            { id: "patient", label: "Verified Patients" },
+            { id: "patient", label: "Verified Users" },
             { id: "doctor", label: "Specialist Doctors" },
             { id: "hospital", label: "Hospital Command" },
             { id: "responder", label: "First Responders" }
@@ -1636,7 +1664,7 @@ function Feedback() {
 
                 {f.response && (
                   <div className="text-[11px] bg-teal-50/70 border border-teal-200/60 p-2.5 rounded-xl text-teal-950 mt-2">
-                    <span className="font-bold text-teal-900 block mb-0.5">Silent Guardian Medical Board:</span>
+                    <span className="font-bold text-teal-900 block mb-0.5">Care Preempt Medical Board:</span>
                     <span>{f.response}</span>
                   </div>
                 )}
@@ -1691,6 +1719,7 @@ export default function AdminDashboard() {
     <DashShell title="Platform Admin" nav={NAV} accent="slate">
       <Routes>
         <Route path="/" element={<Overview />} />
+        <Route path="/medicines-machines" element={<AdminMedicinesMachinesMaster />} />
         <Route path="/organ-registry" element={<AdminOrganRegistryTab />} />
         <Route path="/verify" element={<Verify />} />
         <Route path="/audit" element={<AuditLogs />} />

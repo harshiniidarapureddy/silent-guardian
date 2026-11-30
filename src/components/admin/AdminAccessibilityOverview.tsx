@@ -40,15 +40,26 @@ export function AdminAccessibilityOverview() {
           </p>
         </div>
 
-        <Link
-          to="/admin/organ-registry"
-          data-testid="admin-open-organ-registry-link"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-xl transition-colors shrink-0"
-        >
-          <HeartHandshake size={14} className="text-teal-700" aria-hidden="true" />
-          <span>Manage Organ Registry & Catalog</span>
-          <ArrowRight size={13} aria-hidden="true" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/admin/medicines-machines?tab=special-devices"
+            data-testid="admin-open-special-devices-link"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-xl transition-colors"
+          >
+            <Glasses size={14} className="text-indigo-700" aria-hidden="true" />
+            <span>Special Devices</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </Link>
+          <Link
+            to="/admin/organ-registry"
+            data-testid="admin-open-organ-registry-link"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 bg-white hover:bg-slate-100 border border-slate-300 px-3.5 py-2 rounded-xl transition-colors"
+          >
+            <HeartHandshake size={14} className="text-teal-700" aria-hidden="true" />
+            <span>Manage Organ Registry</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       <div className="p-5 space-y-5">
@@ -68,7 +79,7 @@ export function AdminAccessibilityOverview() {
               {a11yStats.voiceModeUsers.toLocaleString()}
             </div>
             <div className="text-[11px] text-indigo-900/80 mt-0.5">
-              Active voice-guided patient accounts
+              Active voice-guided user accounts
             </div>
           </div>
 
@@ -104,7 +115,7 @@ export function AdminAccessibilityOverview() {
               {a11yStats.totalRegisteredDevices.toLocaleString()}
             </div>
             <div className="text-[11px] text-amber-900/80 mt-0.5">
-              Across {a11yStats.assistiveDeviceUsers.toLocaleString()} registered patients
+              Across {a11yStats.assistiveDeviceUsers.toLocaleString()} registered users
             </div>
           </div>
 
@@ -134,7 +145,7 @@ export function AdminAccessibilityOverview() {
               Registered Assistive &amp; Vitals Hardware Breakdown
             </h4>
             <span className="text-[11px] font-medium text-slate-500">
-              Synced from patient profiles (Zero PII exposed)
+              Synced from user profiles (Zero PII exposed)
             </span>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">

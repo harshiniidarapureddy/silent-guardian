@@ -1,4 +1,6 @@
 import React from "react";
+import { clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "default" | "outline" | "ghost" | "destructive" | "secondary";
@@ -7,8 +9,9 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className = "", variant = "default", size = "default", children, ...props }, ref) => {
-    const base = "inline-flex items-center justify-center font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 disabled:pointer-events-none disabled:opacity-50 whitespace-nowrap shrink-0";
-    
+    const base =
+      "inline-flex items-center justify-center font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 whitespace-nowrap shrink-0";
+
     const variants = {
       default: "bg-slate-900 text-white hover:bg-slate-800 shadow-sm",
       outline: "border border-slate-200 bg-white text-slate-900 hover:bg-slate-50",
@@ -27,7 +30,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     return (
       <button
         ref={ref}
-        className={`${base} ${variants[variant]} ${sizes[size]} ${className}`}
+        className={twMerge(clsx(base, variants[variant], sizes[size], className))}
         {...props}
       >
         {children}

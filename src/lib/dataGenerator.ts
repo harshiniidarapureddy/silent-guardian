@@ -1,4 +1,7 @@
 import { Hospital, PatientRecord, Medicine, AwarenessArticle, Doctor, Ambulance, PharmacyItem, BloodDonor, BloodRequest, AdminAuditLog, NotificationItem, ScamReport, FeedbackItem, GuardianAlert } from '../types';
+import { getDoctorPortrait } from './doctorPortraits';
+import { AWARENESS_THUMBNAILS } from './awarenessVideoCatalog';
+import { getHospitalFacilityVisual, HOSPITAL_INTERIOR_VISUALS } from './hospitalImages';
 
 export interface VideoAwarenessGuide {
   id: string;
@@ -28,49 +31,134 @@ const HOSPITAL_PREFIXES = [
   "Hinduja", "Amrita", "SIMS", "Peerless", "Apex Emergency"
 ];
 
+const FLAGSHIP_HOSPITALS: Array<{
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  specialties: string[];
+  rating: number;
+  available_beds: number;
+  icu_available: number;
+  er_available: number;
+  ventilator_available: number;
+  verified?: boolean;
+}> = [
+  { name: "Apollo Hospitals, Jubilee Hills", city: "Hyderabad", address: "Road No. 72, Film Nagar, Jubilee Hills, Hyderabad", phone: "+91 40 2360 7777", specialties: ["Level-1 Trauma Center", "Interventional Cardiology", "Neurosurgery", "Emergency Medicine"], rating: 4.9, available_beds: 64, icu_available: 11, er_available: 14, ventilator_available: 6 },
+  { name: "Fortis Memorial Research Institute", city: "Delhi NCR", address: "Sector 44, Opposite HUDA City Centre, Gurugram", phone: "+91 124 492 1021", specialties: ["Level-1 Trauma Center", "Cardiac Sciences", "Stroke Unit", "Critical Care"], rating: 4.8, available_beds: 52, icu_available: 9, er_available: 11, ventilator_available: 5 },
+  { name: "Manipal Hospital, Old Airport Road", city: "Bengaluru", address: "98 HAL Old Airport Road, Kodihalli, Bengaluru", phone: "+91 80 2502 4444", specialties: ["Level-1 Trauma Center", "Emergency Medicine", "Orthopedics", "Pulmonology"], rating: 4.8, available_beds: 48, icu_available: 8, er_available: 10, ventilator_available: 5 },
+  { name: "Narayana Institute of Cardiac Sciences", city: "Bengaluru", address: "258/A Bommasandra Industrial Area, Hosur Road, Bengaluru", phone: "+91 80 7122 2222", specialties: ["Level-1 Cardiac Center", "Cardiothoracic Surgery", "Critical Care", "Emergency Care"], rating: 4.9, available_beds: 71, icu_available: 14, er_available: 12, ventilator_available: 7 },
+  { name: "Yashoda Hospitals, Somajiguda", city: "Hyderabad", address: "Raj Bhavan Road, Matha Nagar, Somajiguda, Hyderabad", phone: "+91 40 4567 4567", specialties: ["Level-1 Trauma Center", "Neurology", "Pulmonology & ECMO", "Emergency Care"], rating: 4.8, available_beds: 58, icu_available: 10, er_available: 12, ventilator_available: 6 },
+  { name: "Medanta — The Medicity", city: "Delhi NCR", address: "CH Baktawar Singh Road, Sector 38, Gurugram", phone: "+91 124 414 1414", specialties: ["Level-1 Trauma Center", "Organ Transplant", "Cardiology", "Neurosurgery"], rating: 4.9, available_beds: 82, icu_available: 15, er_available: 16, ventilator_available: 9 },
+  { name: "Kokilaben Dhirubhai Ambani Hospital", city: "Mumbai", address: "Rao Saheb Achutrao Patwardhan Marg, Four Bungalows, Andheri West, Mumbai", phone: "+91 22 4269 6969", specialties: ["Level-1 Trauma Center", "Acute Stroke Center", "Oncology", "Critical Care"], rating: 4.9, available_beds: 61, icu_available: 12, er_available: 11, ventilator_available: 6 },
+  { name: "KIMS Hospitals, Secunderabad", city: "Hyderabad", address: "1-8-31/1 Minister Road, Krishna Nagar Colony, Secunderabad", phone: "+91 40 4488 5000", specialties: ["Level-1 Trauma Center", "Surgical Critical Care", "Cardiology", "Pediatrics"], rating: 4.7, available_beds: 54, icu_available: 9, er_available: 10, ventilator_available: 5 },
+  { name: "Aster CMI Hospital, Hebbal", city: "Bengaluru", address: "No. 43/2, New Airport Road, NH-44, Sahakarnagar, Bengaluru", phone: "+91 80 4342 0100", specialties: ["NABH Tertiary Care", "Endocrinology", "Neurology", "Emergency Care"], rating: 4.8, available_beds: 43, icu_available: 7, er_available: 9, ventilator_available: 4 },
+  { name: "Max Super Speciality Hospital, Saket", city: "Delhi NCR", address: "1, 2 Press Enclave Marg, Saket Institutional Area, New Delhi", phone: "+91 11 2651 5050", specialties: ["Level-1 Trauma Center", "Maternal ICU", "Cardiology", "Nephrology"], rating: 4.8, available_beds: 49, icu_available: 8, er_available: 10, ventilator_available: 5 },
+  { name: "Gleneagles Global Health City", city: "Chennai", address: "439 Cheran Nagar, Perumbakkam, Chennai", phone: "+91 44 4477 7000", specialties: ["Level-1 Transplant & Trauma", "Hepatology", "Nephrology", "Critical Care"], rating: 4.8, available_beds: 56, icu_available: 10, er_available: 11, ventilator_available: 6 },
+  { name: "Sir Ganga Ram Hospital", city: "Delhi NCR", address: "Sir Ganga Ram Hospital Marg, Old Rajinder Nagar, New Delhi", phone: "+91 11 2575 0000", specialties: ["Level-1 Trauma Center", "General Surgery", "Nephrology", "Emergency Medicine"], rating: 4.7, available_beds: 63, icu_available: 11, er_available: 13, ventilator_available: 6 },
+  { name: "Christian Medical College (CMC) Hospital", city: "Chennai", address: "Ida Scudder Road, Vellore Medical Corridor", phone: "+91 416 228 1000", specialties: ["Level-1 Trauma Center", "Infectious Diseases", "Toxicology", "Cardiology"], rating: 4.9, available_beds: 78, icu_available: 13, er_available: 15, ventilator_available: 7 },
+  { name: "Lilavati Hospital & Research Centre", city: "Mumbai", address: "A-791 Bandra Reclamation, Bandra West, Mumbai", phone: "+91 22 2675 1000", specialties: ["Level-1 Trauma Center", "Cardiology", "Pulmonology", "Emergency Care"], rating: 4.8, available_beds: 45, icu_available: 8, er_available: 9, ventilator_available: 4 },
+  { name: "Rainbow Children's Hospital, Banjara Hills", city: "Hyderabad", address: "Road No. 2, Near Park Hyatt, Banjara Hills, Hyderabad", phone: "+91 40 4296 4296", specialties: ["Level-1 Pediatric NICU", "Pediatrics", "Neonatology", "Pediatric Emergency"], rating: 4.9, available_beds: 38, icu_available: 8, er_available: 9, ventilator_available: 4 },
+  { name: "Ruby Hall Clinic, Sassoon Road", city: "Pune", address: "40 Sassoon Road, Sangamvadi, Pune", phone: "+91 20 6645 5100", specialties: ["Level-1 Trauma Center", "Cardiology", "Orthopedics", "Stroke Care"], rating: 4.7, available_beds: 44, icu_available: 7, er_available: 8, ventilator_available: 4 },
+  { name: "P. D. Hinduja National Hospital", city: "Mumbai", address: "Veer Savarkar Marg, Mahim West, Mumbai", phone: "+91 22 2445 1515", specialties: ["NABH Tertiary Care", "Neurosurgery", "Cardiology", "Emergency Care"], rating: 4.8, available_beds: 47, icu_available: 9, er_available: 9, ventilator_available: 5 },
+  { name: "Amrita Hospital, Edappally", city: "Kochi", address: "Ponekkara, AIMS P.O., Edappally, Kochi", phone: "+91 484 285 1234", specialties: ["Level-1 Trauma Center", "Transplant Sciences", "Pediatrics", "Critical Care"], rating: 4.9, available_beds: 69, icu_available: 12, er_available: 12, ventilator_available: 6 },
+  { name: "Apollo Hospitals, Greams Road", city: "Chennai", address: "21 Greams Lane, Off Greams Road, Thousand Lights, Chennai", phone: "+91 44 2829 3333", specialties: ["Level-1 Trauma Center", "Cardiology", "Obstetrics & Maternal ICU", "Emergency Care"], rating: 4.9, available_beds: 62, icu_available: 11, er_available: 13, ventilator_available: 6 },
+  { name: "Continental Hospitals, Gachibowli", city: "Hyderabad", address: "Plot No. 3, Road No. 2, IT & Financial District, Nanakramguda, Hyderabad", phone: "+91 40 6700 0000", specialties: ["JCI Accredited Trauma", "Gastroenterology", "Cardiology", "Emergency Medicine"], rating: 4.7, available_beds: 51, icu_available: 9, er_available: 10, ventilator_available: 5 },
+  { name: "Peerless Hospital & B.K. Roy Research Centre", city: "Kolkata", address: "360 Panchasayar, Eastern Metropolitan Bypass, Kolkata", phone: "+91 33 4011 1222", specialties: ["Level-2 Trauma Center", "Cardiology", "Pulmonology", "Emergency Care"], rating: 4.6, available_beds: 41, icu_available: 7, er_available: 8, ventilator_available: 4 },
+  { name: "CIMS Marengo Asia Hospital", city: "Ahmedabad", address: "Off Science City Road, Sola, Ahmedabad", phone: "+91 79 4805 2823", specialties: ["Level-1 Cardiac & Trauma", "Cardiology", "Neurology", "Critical Care"], rating: 4.8, available_beds: 46, icu_available: 8, er_available: 9, ventilator_available: 4 },
+  { name: "CARE Hospitals, Banjara Hills", city: "Hyderabad", address: "Road No. 1, Prem Nagar, Banjara Hills, Hyderabad", phone: "+91 40 6165 6565", specialties: ["Level-1 Cardiac Care", "Emergency Medicine", "Nephrology", "Critical Care"], rating: 4.7, available_beds: 49, icu_available: 8, er_available: 10, ventilator_available: 5 },
+  { name: "Sahyadri Super Speciality Hospital, Deccan", city: "Pune", address: "Plot No. 30-C, Erandwane, Karve Road, Deccan Gymkhana, Pune", phone: "+91 20 6721 3000", specialties: ["Level-2 Trauma Center", "Neurosurgery", "Orthopedics", "Emergency Care"], rating: 4.7, available_beds: 39, icu_available: 6, er_available: 8, ventilator_available: 3, verified: false },
+];
+
+const CAMPUS_DISTRICTS = [
+  "Jubilee Hills", "Indiranagar", "Bandra West", "Saket Enclave", "Adyar Medical Park",
+  "Salt Lake Sector V", "Koregaon Park", "SG Highway", "Malviya Nagar", "Gomti Nagar",
+  "Sector 34 Medical Hub", "Edappally Bypass", "RS Puram", "MVP Colony", "Vijay Nagar",
+  "Arera Colony", "Civil Lines", "Boring Road", "Vesu Ring Road", "Alkapuri Avenue"
+];
+
+const CAMPUS_ROAD_NAMES = [
+  "Health City Avenue", "Medical College Road", "Residency Cross Road", "Ring Road Corridor",
+  "Central Park Boulevard", "Civic Hospital Marg", "University Medical Lane", "Outer Bypass Road"
+];
+
 // Procedural generator for 520+ Hospitals across major cities and districts
 export function generate500Hospitals(): Hospital[] {
   const specialtiesList = [
-    ["Cardiology", "Trauma", "Emergency Care", "Critical Care"],
-    ["Pediatrics", "Neonatology", "Emergency Care"],
-    ["Neurology", "Neurosurgery", "Stroke Care", "Emergency Care"],
-    ["Orthopedics", "Joint Replacement", "Trauma & Fracture"],
-    ["Oncology", "Hematology", "Palliative Care"],
-    ["Gastroenterology", "Hepatology", "Emergency Endoscopy"],
-    ["Pulmonology", "Respiratory ICU", "Critical Care"],
-    ["General Medicine", "Infectious Diseases", "Dialysis", "Emergency Care"],
-    ["Obstetrics & Gynecology", "Maternal ICU", "Neonatal Emergency"],
+    ["Level-1 Trauma Center", "Cardiology", "Emergency Care", "Critical Care"],
+    ["NABH Pediatric Center", "Pediatrics", "Neonatology", "Emergency Care"],
+    ["Level-1 Stroke Unit", "Neurology", "Neurosurgery", "Emergency Care"],
+    ["Level-2 Trauma Center", "Orthopedics", "Joint Replacement", "Trauma & Fracture"],
+    ["NABH Oncology Wing", "Oncology", "Hematology", "Palliative Care"],
+    ["Level-2 Emergency Hub", "Gastroenterology", "Hepatology", "Emergency Endoscopy"],
+    ["Respiratory & ECMO Unit", "Pulmonology", "Respiratory ICU", "Critical Care"],
+    ["NABH Tertiary Care", "General Medicine", "Dialysis", "Emergency Care"],
+    ["Maternal & NICU Wing", "Obstetrics & Gynecology", "Maternal ICU", "Neonatal Emergency"],
   ];
 
-  const hospitals: Hospital[] = [];
+  const hospitals: Hospital[] = FLAGSHIP_HOSPITALS.map((h, idx) => {
+    const id = `hosp-${idx + 1}`;
+    return {
+      id,
+      name: h.verified === false ? `${h.name} [Pending Audit]` : h.name,
+      city: h.city,
+      address: h.address,
+      phone: h.phone,
+      specialties: h.specialties,
+      verified: h.verified !== false,
+      rating: h.rating,
+      available_beds: h.available_beds,
+      icu_available: h.icu_available,
+      er_available: h.er_available,
+      ventilator_available: h.ventilator_available,
+      emergency_open: true,
+      photos: {
+        exterior: getHospitalFacilityVisual(id, idx).dataUri,
+        interior_icu: HOSPITAL_INTERIOR_VISUALS.interior_icu,
+        interior_ward: HOSPITAL_INTERIOR_VISUALS.interior_ward,
+        equipment_suite: HOSPITAL_INTERIOR_VISUALS.equipment_suite,
+        er_bay: HOSPITAL_INTERIOR_VISUALS.er_bay,
+      },
+    };
+  });
 
-  for (let i = 1; i <= 520; i++) {
+  for (let i = FLAGSHIP_HOSPITALS.length + 1; i <= 520; i++) {
     const city = CITIES[(i - 1) % CITIES.length];
     const prefix = HOSPITAL_PREFIXES[(i - 1) % HOSPITAL_PREFIXES.length];
-    const branchNo = Math.floor((i - 1) / HOSPITAL_PREFIXES.length) + 1;
-    const name = `${prefix} Hospital & Research Center (Branch ${branchNo})`;
+    const district = CAMPUS_DISTRICTS[(i - 1) % CAMPUS_DISTRICTS.length];
+    const road = CAMPUS_ROAD_NAMES[(i - 1) % CAMPUS_ROAD_NAMES.length];
+    const campusLabel = i % 3 === 0 ? "Super Speciality Hospital" : i % 3 === 1 ? "Medical Centre" : "Heart & Trauma Institute";
+    const name = `${prefix} ${campusLabel}, ${district}`;
     const specs = specialtiesList[(i - 1) % specialtiesList.length];
     const isPending = i % 8 === 0;
 
-    const availableBeds = 10 + ((i * 13) % 85);
-    const icuAvailable = 1 + ((i * 7) % 15);
-    const erAvailable = 2 + ((i * 5) % 12);
-    const ventAvailable = ((i * 3) % 8);
+    const availableBeds = 14 + ((i * 13) % 82);
+    const icuAvailable = 2 + ((i * 7) % 14);
+    const erAvailable = 3 + ((i * 5) % 11);
+    const ventAvailable = 1 + ((i * 3) % 7);
+    const id = `hosp-${i}`;
 
     hospitals.push({
-      id: `hosp-${i}`,
+      id,
       name: isPending ? `${name} [Pending Audit]` : name,
       city,
-      address: `Sector ${(i % 45) + 1}, Metro Road, ${city}`,
+      address: `${12 + (i % 88)} ${road}, ${district}, ${city}`,
       phone: `+91 ${70 + (i % 25)} ${(1000 + i * 7).toString().padStart(4, '0')} ${(2000 + i * 3).toString().padStart(4, '0')}`,
       specialties: specs,
       verified: !isPending,
-      rating: Number((4.1 + ((i % 9) * 0.1)).toFixed(1)),
+      rating: Number((4.2 + ((i % 8) * 0.1)).toFixed(1)),
       available_beds: availableBeds,
       icu_available: icuAvailable,
       er_available: erAvailable,
       ventilator_available: ventAvailable,
       emergency_open: true,
+      photos: {
+        exterior: getHospitalFacilityVisual(id, i - 1).dataUri,
+        interior_icu: HOSPITAL_INTERIOR_VISUALS.interior_icu,
+        interior_ward: HOSPITAL_INTERIOR_VISUALS.interior_ward,
+        equipment_suite: HOSPITAL_INTERIOR_VISUALS.equipment_suite,
+        er_bay: HOSPITAL_INTERIOR_VISUALS.er_bay,
+      },
     });
   }
 
@@ -121,6 +209,21 @@ export function generate550Patients(): PatientRecord[] {
     const loc = locations[(i - 1) % locations.length];
     const isAdmitted = issueObj.severity === 'critical' || (issueObj.severity === 'high' && i % 2 === 0);
 
+    const flagshipDoctorLabels = [
+      "Dr. Ananya Rao, MD (Emergency Medicine)",
+      "Dr. Vikramaditya Nair, DM (Cardiology)",
+      "Dr. Meera Krishnan, MS (Trauma)",
+      "Dr. Rohan Deshmukh, DM (Neurology)",
+      "Dr. Kavitha Subramanian, MD (Pediatrics)",
+      "Dr. Siddharth Kulkarni, DNB (Pulmonology)",
+      "Dr. Farah Siddiqui, MS (Obstetrics)",
+      "Dr. Rajeshwar Reddy, MCh (Orthopedics)",
+      "Dr. Priya Menon, DM (Endocrinology)",
+      "Dr. Arjun Sengupta, MD (Toxicology)",
+      "Dr. Deepa Iyer, DM (Nephrology)",
+      "Dr. Karthikeya Verma, MS (Critical Care)",
+    ];
+
     patients.push({
       id: `pat-${i}`,
       name: fullName,
@@ -130,7 +233,7 @@ export function generate550Patients(): PatientRecord[] {
       severity: issueObj.severity,
       location: loc,
       blood_group: bg,
-      assigned_doctor: `Dr. ${lastNames[(i + 3) % lastNames.length]} (${issueObj.dept})`,
+      assigned_doctor: flagshipDoctorLabels[(i - 1) % flagshipDoctorLabels.length],
       admitted: isAdmitted,
       admission_time: `${(i % 12) + 1} hours ago`,
     });
@@ -225,35 +328,35 @@ export function generate500Doctors(): Doctor[] {
   const shifts = ["Morning (08:00 - 16:00)", "Day (10:00 - 18:00)", "Afternoon (14:00 - 22:00)", "Night (20:00 - 08:00)"];
   const statuses: Array<'available' | 'in_surgery' | 'rounds' | 'off'> = ['available', 'available', 'in_surgery', 'rounds', 'available', 'rounds'];
 
-  const doctorPhotosM = [
-    "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1582750433449-648ed127bb54?w=300&auto=format&fit=crop&q=80"
+  const flagshipDoctors: Doctor[] = [
+    { id: "doc-1", name: "Dr. Ananya Rao, MD", specialty: "Emergency Medicine", degrees: "MBBS, MD (Emergency Medicine), MRCEM (UK)", council_reg_no: "TSMC-54218", experience_years: 16, hospital_name: "Apollo Hospitals, Jubilee Hills, Hyderabad", hospital: "Apollo Hospitals, Jubilee Hills, Hyderabad", city: "Hyderabad", opd_hours: "08:00 - 16:00", available_days: "Mon – Sat · ER Bay Lead", languages: ["English", "Telugu", "Hindi"], rating: 4.9, shift: "Morning (08:00 - 16:00)", status: "available", department: "Emergency Triage & Resuscitation", photo_url: getDoctorPortrait("doc-1", "female", 0) },
+    { id: "doc-2", name: "Dr. Vikramaditya Nair, DM", specialty: "Interventional Cardiology", degrees: "MBBS, MD (Gen Med), DM (Cardiology), FACC", council_reg_no: "KMC-61842", experience_years: 19, hospital_name: "Narayana Institute of Cardiac Sciences, Bengaluru", hospital: "Narayana Institute of Cardiac Sciences, Bengaluru", city: "Bengaluru", opd_hours: "09:00 - 13:30", available_days: "Mon, Tue, Thu, Sat", languages: ["English", "Malayalam", "Kannada", "Hindi"], rating: 4.9, shift: "Morning (08:00 - 16:00)", status: "in_surgery", department: "Cardiac Sciences & Cath Lab", photo_url: getDoctorPortrait("doc-2", "male", 1) },
+    { id: "doc-3", name: "Dr. Meera Krishnan, MS", specialty: "Trauma & Critical Care", degrees: "MBBS, MS (General Surgery), Fellowship in Trauma & Critical Care", council_reg_no: "KMC-67310", experience_years: 14, hospital_name: "Manipal Hospital, Old Airport Road, Bengaluru", hospital: "Manipal Hospital, Old Airport Road, Bengaluru", city: "Bengaluru", opd_hours: "10:00 - 16:00", available_days: "Mon – Fri · Level-1 Trauma ICU", languages: ["English", "Tamil", "Kannada", "Hindi"], rating: 4.9, shift: "Day (10:00 - 18:00)", status: "available", department: "Level-1 Trauma & Surgical ICU", photo_url: getDoctorPortrait("doc-3", "female", 2) },
+    { id: "doc-4", name: "Dr. Rohan Deshmukh, DM", specialty: "Acute Stroke & Neurology", degrees: "MBBS, MD (Medicine), DM (Neurology), FINR", council_reg_no: "MMC-74920", experience_years: 17, hospital_name: "Kokilaben Dhirubhai Ambani Hospital, Mumbai", hospital: "Kokilaben Dhirubhai Ambani Hospital, Mumbai", city: "Mumbai", opd_hours: "10:00 - 14:30", available_days: "Mon, Tue, Thu, Sat", languages: ["English", "Marathi", "Hindi"], rating: 4.8, shift: "Morning (08:00 - 16:00)", status: "rounds", department: "Neuro Sciences & Stroke Unit", photo_url: getDoctorPortrait("doc-4", "male", 3) },
+    { id: "doc-5", name: "Dr. Kavitha Subramanian, MD", specialty: "Pediatric Critical Care & NICU", degrees: "MBBS, MD (Pediatrics), Fellowship in Pediatric Critical Care", council_reg_no: "TNMC-81204", experience_years: 15, hospital_name: "Rainbow Children's Hospital, Banjara Hills, Hyderabad", hospital: "Rainbow Children's Hospital, Banjara Hills, Hyderabad", city: "Hyderabad", opd_hours: "13:00 - 19:00", available_days: "Mon – Sat", languages: ["English", "Tamil", "Telugu"], rating: 5.0, shift: "Afternoon (14:00 - 22:00)", status: "available", department: "Pediatric Emergency & NICU", photo_url: getDoctorPortrait("doc-5", "female", 4) },
+    { id: "doc-6", name: "Dr. Siddharth Kulkarni, DNB", specialty: "Pulmonology & ECMO Intensive Care", degrees: "MBBS, DNB (Respiratory Medicine), FCCP, EDIC", council_reg_no: "DMC-88412", experience_years: 16, hospital_name: "Fortis Memorial Research Institute, Gurugram", hospital: "Fortis Memorial Research Institute, Gurugram", city: "Delhi NCR", opd_hours: "11:30 - 17:00", available_days: "Mon, Wed, Thu, Sat", languages: ["English", "Hindi", "Marathi"], rating: 4.8, shift: "Night (20:00 - 08:00)", status: "available", department: "Respiratory Critical Care & ECMO", photo_url: getDoctorPortrait("doc-6", "male", 5) },
+    { id: "doc-7", name: "Dr. Farah Siddiqui, MS", specialty: "High-Risk Obstetrics & Maternal ICU", degrees: "MBBS, MS (OBG), FRCOG (UK), Dip. Maternal-Fetal Medicine", council_reg_no: "DMC-91402", experience_years: 18, hospital_name: "Max Super Speciality Hospital, Saket, New Delhi", hospital: "Max Super Speciality Hospital, Saket, New Delhi", city: "Delhi NCR", opd_hours: "09:30 - 14:00", available_days: "Tue, Thu, Fri, Sat", languages: ["English", "Hindi", "Urdu"], rating: 4.9, shift: "Morning (08:00 - 16:00)", status: "rounds", department: "Obstetrics & Maternal Critical Care", photo_url: getDoctorPortrait("doc-7", "female", 6) },
+    { id: "doc-8", name: "Dr. Rajeshwar Reddy, MCh", specialty: "Orthopedic Trauma & Joint Reconstruction", degrees: "MBBS, MS (Orthopedics), MCh (Trauma & Ortho)", council_reg_no: "TSMC-49811", experience_years: 21, hospital_name: "Yashoda Hospitals, Somajiguda, Hyderabad", hospital: "Yashoda Hospitals, Somajiguda, Hyderabad", city: "Hyderabad", opd_hours: "10:30 - 16:00", available_days: "Mon, Wed, Fri", languages: ["English", "Telugu", "Hindi"], rating: 4.8, shift: "Day (10:00 - 18:00)", status: "in_surgery", department: "Orthopedic Trauma Center", photo_url: getDoctorPortrait("doc-8", "male", 7) },
+    { id: "doc-9", name: "Dr. Priya Menon, DM", specialty: "Endocrinology & Emergency Diabetology", degrees: "MBBS, MD (Internal Medicine), DM (Endocrinology), FACE", council_reg_no: "KMC-55109", experience_years: 15, hospital_name: "Aster CMI Hospital, Hebbal, Bengaluru", hospital: "Aster CMI Hospital, Hebbal, Bengaluru", city: "Bengaluru", opd_hours: "10:00 - 15:00", available_days: "Mon, Tue, Wed, Fri", languages: ["English", "Malayalam", "Kannada", "Hindi"], rating: 4.8, shift: "Day (10:00 - 18:00)", status: "available", department: "Endocrinology & Metabolic Care", photo_url: getDoctorPortrait("doc-9", "female", 8) },
+    { id: "doc-10", name: "Dr. Arjun Sengupta, MD", specialty: "Emergency Toxicology & Resuscitation", degrees: "MBBS, MD (Emergency Medicine), FACEM", council_reg_no: "WBMC-84920", experience_years: 13, hospital_name: "Medanta — The Medicity, Gurugram", hospital: "Medanta — The Medicity, Gurugram", city: "Delhi NCR", opd_hours: "08:00 - 14:00", available_days: "Daily Emergency Rotation", languages: ["English", "Bengali", "Hindi"], rating: 4.9, shift: "Morning (08:00 - 16:00)", status: "available", department: "Emergency Triage & Toxicology", photo_url: getDoctorPortrait("doc-10", "male", 9) },
+    { id: "doc-11", name: "Dr. Deepa Iyer, DM", specialty: "Nephrology & Transplant Medicine", degrees: "MBBS, MD (Medicine), DM (Nephrology), FISN", council_reg_no: "TNMC-62319", experience_years: 17, hospital_name: "Gleneagles Global Health City, Chennai", hospital: "Gleneagles Global Health City, Chennai", city: "Chennai", opd_hours: "09:30 - 14:30", available_days: "Mon, Wed, Thu, Sat", languages: ["English", "Tamil", "Hindi"], rating: 4.9, shift: "Morning (08:00 - 16:00)", status: "rounds", department: "Nephrology & Organ Transplant", photo_url: getDoctorPortrait("doc-11", "female", 10) },
+    { id: "doc-12", name: "Dr. Karthikeya Verma, MS", specialty: "Surgical Critical Care & Trauma", degrees: "MBBS, MS (General Surgery), FNB (Critical Care Medicine)", council_reg_no: "TSMC-70455", experience_years: 14, hospital_name: "KIMS Hospitals, Secunderabad", hospital: "KIMS Hospitals, Secunderabad", city: "Hyderabad", opd_hours: "11:00 - 17:00", available_days: "Mon – Sat · Trauma Command", languages: ["English", "Telugu", "Hindi"], rating: 4.8, shift: "Afternoon (14:00 - 22:00)", status: "available", department: "Surgical Intensive Care Unit", photo_url: getDoctorPortrait("doc-12", "male", 11) },
   ];
 
-  const doctorPhotosF = [
-    "https://images.unsplash.com/photo-1594824813626-d66838a3962b?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1584467735871-8e85353a8413?w=300&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1651008376811-b90baee60c1f?w=300&auto=format&fit=crop&q=80"
-  ];
+  const doctors: Doctor[] = [...flagshipDoctors];
 
-  const doctors: Doctor[] = [];
-
-  for (let i = 1; i <= 520; i++) {
+  for (let i = flagshipDoctors.length + 1; i <= 520; i++) {
     const isMale = i % 2 !== 0;
     const fNames = isMale ? firstNamesM : firstNamesF;
-    const photos = isMale ? doctorPhotosM : doctorPhotosF;
     const fName = fNames[(i - 1) % fNames.length];
     const lName = lastNames[Math.floor((i - 1) / 2) % lastNames.length];
     const spec = specialties[(i - 1) % specialties.length];
 
-    const city = CITIES[(i - 1) % CITIES.length];
-    const hospPrefix = HOSPITAL_PREFIXES[(i - 1) % HOSPITAL_PREFIXES.length];
-    const hospitalName = `${hospPrefix} Multispecialty, ${city}`;
+    const flagshipHosp = FLAGSHIP_HOSPITALS[(i - 1) % FLAGSHIP_HOSPITALS.length];
+    const city = flagshipHosp.city;
+    const hospitalName = `${flagshipHosp.name}, ${city}`;
 
-    const exp = 7 + ((i * 3) % 25);
+    const exp = 7 + ((i * 3) % 24);
     const councilCode = councilCodes[(i - 1) % councilCodes.length];
     const council_reg_no = `${councilCode}-${(30000 + i * 19).toString()}`;
     const rating = Number((4.5 + ((i % 6) * 0.1)).toFixed(1));
@@ -281,7 +384,7 @@ export function generate500Doctors(): Doctor[] {
       shift,
       status,
       department: spec.dept,
-      photo_url: photos[(i - 1) % photos.length],
+      photo_url: getDoctorPortrait(`doc-${i}`, isMale ? "male" : "female", i),
     });
   }
 
@@ -571,7 +674,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "Cardiac Emergency",
     duration: "3:45",
     language: "en",
-    videoThumbnail: "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.cprFirstAidGuide,
     description: "Learn how to deliver continuous, high-quality chest compressions to a person whose heart has suddenly stopped beating. Compression rate: 100-120 BPM.",
     emergencySteps: [
       "Step 1: Verify scene safety and firmly tap collarbones. Shout 'Can you hear me? Are you okay?'",
@@ -605,7 +708,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "Early Health Awareness",
     duration: "4:15",
     language: "en",
-    videoThumbnail: "https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.inclusiveErCommunication,
     description: "Dismissing subtle warning signs like transient chest tightness, sudden mild numbness, persistent breathlessness, or subtle blood in stools often turns treatable conditions into catastrophic medical emergencies.",
     emergencySteps: [
       "Warning 1: Unexplained chest heaviness or heartburn that radiates to jaw, neck, or left arm—Never assume it is just gas or acidity.",
@@ -639,7 +742,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "हृदय आपातकाल",
     duration: "4:10",
     language: "hi",
-    videoThumbnail: "https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.cprFirstAidGuide,
     description: "यदि कोई व्यक्ति अचानक बेहोश हो जाए और सांस न ले रहा हो, तो तुरंत सीपीआर देकर आप उसकी जान बचा सकते हैं। प्रति मिनट 100-120 बार छाती दबाएं।",
     emergencySteps: [
       "चरण 1: कंधे को थपथपाएं और ज़ोर से पूछें 'क्या आप मुझे सुन पा रहे हैं? क्या आप ठीक हैं?'",
@@ -659,7 +762,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "स्वास्थ्य जागरूकता",
     duration: "4:00",
     language: "hi",
-    videoThumbnail: "https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.inclusiveErCommunication,
     description: "छाती में हल्का भारीपन, अचानक कमजोरी या बार-बार सांस फूलने जैसे शुरुआती लक्षणों को गैस मानकर टालना जानलेवा हो सकता है। समय पर जांच जीवन बचाती है।",
     emergencySteps: [
       "संकेत 1: छाती के बीच में भारीपन या जलन जो बाएं हाथ या जबड़े तक फैले - इसे कभी सामान्य एसिडिटी न समझें।",
@@ -679,7 +782,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "అత్యవసర చికిత్స",
     duration: "3:30",
     language: "te",
-    videoThumbnail: "https://images.unsplash.com/photo-1516574187841-cb9cc2ca948b?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.cprFirstAidGuide,
     description: "వ్యక్తి అకస్మాత్తుగా స్పృహతప్పి పడిపోతే ఛాతీ మధ్యలో బలంగా ఒత్తడం (CPR) ద్వారా ప్రాణాలను ఎలా కాపాడవచ్చో తెలుసుకోండి. నిమిషానికి 100-120 సార్లు ఒత్తాలి.",
     emergencySteps: [
       "దశ 1: వ్యక్తిని తట్టి గట్టిగా పిలవండి. స్పందన లేకపోతే వెంటనే 108 అంబులెన్స్‌కు ఫోన్ చేయండి.",
@@ -699,7 +802,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "ఆరోగ్య స్పృహ",
     duration: "3:50",
     language: "te",
-    videoThumbnail: "https://images.unsplash.com/photo-1559757175-5700dde675bc?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.inclusiveErCommunication,
     description: "ఛాతీలో అసౌకర్యం, చేతులు తిమ్మిర్లు రావడం లేదా అలసట వంటి సాధారణ లక్షణాలను గ్యాస్ లేదా అలసటగా భావించి నిర్లక్ష్యం చేయడం వల్ల ప్రాణాలకే ముప్పు రావచ్చు.",
     emergencySteps: [
       "లక్షణం 1: ఛాతీ మధ్యలో బరువు లేదా మంట ఎడమ చేతికి పాకడం - ఇది గ్యాస్ నొప్పి మాత్రమే కాకపోవచ్చు.",
@@ -719,7 +822,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "அவசர சிகிச்சை",
     duration: "3:50",
     language: "ta",
-    videoThumbnail: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.cprFirstAidGuide,
     description: "திடீரென சுயநினைவை இழந்த நபருக்கு நெஞ்சுப் பகுதியில் கை வைத்து அழுத்துவதன் மூலம் மூளைக்கு செல்லும் இரத்த ஓட்டத்தை பராமரிக்கலாம்.",
     emergencySteps: [
       "படி 1: நபரை கூப்பிட்டு பார்க்கவும். சுவாசம் இல்லை என்றால் உடனடியாக 108 ஆம்புலன்ஸை அழைக்கவும்.",
@@ -739,7 +842,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "স্বাস্থ্য সচেতনতা",
     duration: "4:05",
     language: "bn",
-    videoThumbnail: "https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.inclusiveErCommunication,
     description: "বুকে হালকা চাপ, হঠাৎ হাত-পা অবশ লাগা বা একটু পরিশ্রমেই শ্বাসকষ্টের মতো লক্ষণকে গ্যাসের সমস্যা ভেবে উড়িয়ে দেওয়া জীবনের জন্য বিপজ্জনক হতে পারে।",
     emergencySteps: [
       "লক্ষণ ১: বুকের মাঝে চাপ বা জ্বালা যা চোয়াল বা বাম হাতে ছড়িয়ে পড়ে — এটি কখনোই অবহেলা করবেন না।",
@@ -758,7 +861,7 @@ export const MULTILINGUAL_VIDEO_GUIDES: VideoAwarenessGuide[] = [
     category: "Emergencias Cardíacas",
     duration: "3:30",
     language: "es",
-    videoThumbnail: "https://images.unsplash.com/photo-1532938911079-1b06ac7ceec7?w=600&auto=format&fit=crop&q=80",
+    videoThumbnail: AWARENESS_THUMBNAILS.cprFirstAidGuide,
     description: "Cómo realizar compresiones torácicas continuas y efectivas a una víctima en paro cardíaco. Ritmo vital: 100 a 120 compresiones por minuto.",
     emergencySteps: [
       "Paso 1: Evalúe el estado de conciencia tocando los hombros y preguntando en voz alta: '¿Se encuentra bien?'",

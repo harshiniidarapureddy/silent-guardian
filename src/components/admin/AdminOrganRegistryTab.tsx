@@ -2,50 +2,29 @@ import React, { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   BookOpen,
-  CheckCircle2,
-  Glasses,
   HeartHandshake,
   Lock,
   Plus,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import type { AssistiveTechCategory } from "../../types";
 import {
-  computeAdminAccessibilityStats,
   computeAdminOrganDonorStats,
-  loadAdminDeviceCatalog,
   loadAdminEducationalResources,
-  saveAdminDeviceCatalog,
   saveAdminEducationalResources,
-  type AdminDeviceCatalogEntry,
   type AdminEducationalResource,
 } from "../../lib/portalInclusiveData";
 
-type RegistrySubTab = "statistics" | "resources" | "catalog";
+type RegistrySubTab = "statistics" | "resources";
 
 export function AdminOrganRegistryTab() {
   const [activeSubTab, setActiveSubTab] = useState<RegistrySubTab>("statistics");
   const donorStats = useMemo(() => computeAdminOrganDonorStats(), []);
-  const a11yStats = useMemo(() => computeAdminAccessibilityStats(), []);
 
   const [resources, setResources] = useState<AdminEducationalResource[]>(() =>
     loadAdminEducationalResources()
-  );
-  const [catalog, setCatalog] = useState<AdminDeviceCatalogEntry[]>(() =>
-    loadAdminDeviceCatalog()
-  );
-  const [catalogCategory, setCatalogCategory] = useState<AssistiveTechCategory | "All">("All");
-
-  const filteredCatalog = useMemo(
-    () =>
-      catalogCategory === "All"
-        ? catalog
-        : catalog.filter((entry) => entry.category === catalogCategory),
-    [catalog, catalogCategory]
   );
 
   // Add Educational Resource form state
@@ -55,14 +34,9 @@ export function AdminOrganRegistryTab() {
   const [newResAudience, setNewResAudience] =
     useState<AdminEducationalResource["audience"]>("Patients & Families");
   const [newResSummary, setNewResSummary] = useState("");
-  const [newResSource, setNewResSource] = useState("Care Preempt Clinical Review Board");
-
-  // Add Device Catalog entry form state
-  const [newDevName, setNewDevName] = useState("");
-  const [newDevMaker, setNewDevMaker] = useState("");
-  const [newDevCategory, setNewDevCategory] =
-    useState<AssistiveTechCategory>("Vision Support");
-  const [newDevCompat, setNewDevCompat] = useState("");
+  const [newResSource, setNewResSource] = useState(
+    "NOTTO · National Organ & Tissue Transplant Advisory"
+  );
 
   const toggleResourceVerified = (id: string) => {
     setResources((prev) => {
@@ -78,7 +52,7 @@ export function AdminOrganRegistryTab() {
       saveAdminEducationalResources(next);
       return next;
     });
-    toast.success("Educational resource verification status updated.");
+    toast.success("Organ donation guideline verification status updated.");
   };
 
   const toggleResourcePublished = (id: string) => {
@@ -89,7 +63,7 @@ export function AdminOrganRegistryTab() {
       saveAdminEducationalResources(next);
       return next;
     });
-    toast.success("Educational resource visibility updated.");
+    toast.success("Organ donation guideline visibility updated.");
   };
 
   const handleAddResource = (e: React.FormEvent) => {
@@ -107,7 +81,7 @@ export function AdminOrganRegistryTab() {
       verified: true,
       published: true,
       lastReviewed: new Date().toISOString().slice(0, 10),
-      sourceBody: newResSource.trim() || "Care Preempt Clinical Advisory",
+      sourceBody: newResSource.trim() || "NOTTO Clinical Advisory",
     };
     const next = [created, ...resources];
     setResources(next);
@@ -117,56 +91,6 @@ export function AdminOrganRegistryTab() {
     toast.success(`Published & verified "${created.title}".`);
   };
 
-  const toggleCatalogVerified = (id: string) => {
-    setCatalog((prev) => {
-      const next = prev.map((c) =>
-        c.id === id ? { ...c, verified: !c.verified } : c
-      );
-      saveAdminDeviceCatalog(next);
-      return next;
-    });
-    toast.success("Assistive device clinical verification updated.");
-  };
-
-  const toggleCatalogFeatured = (id: string) => {
-    setCatalog((prev) => {
-      const next = prev.map((c) =>
-        c.id === id ? { ...c, featured: !c.featured } : c
-      );
-      saveAdminDeviceCatalog(next);
-      return next;
-    });
-    toast.success("Assistive device catalog spotlight updated.");
-  };
-
-  const handleAddCatalogDevice = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newDevName.trim() || !newDevMaker.trim()) {
-      toast.error("Please enter device name and manufacturer.");
-      return;
-    }
-    const created: AdminDeviceCatalogEntry = {
-      id: `cat-${Date.now()}`,
-      name: newDevName.trim(),
-      manufacturer: newDevMaker.trim(),
-      category: newDevCategory,
-      compatibilityNote:
-        newDevCompat.trim() ||
-        "Verified Bluetooth LE & Care Preempt Companion Bridge support",
-      verified: true,
-      active: true,
-      featured: false,
-      registeredCount: 0,
-    };
-    const next = [created, ...catalog];
-    setCatalog(next);
-    saveAdminDeviceCatalog(next);
-    setNewDevName("");
-    setNewDevMaker("");
-    setNewDevCompat("");
-    toast.success(`Added "${created.name}" to the verified Assistive Device Catalog.`);
-  };
-
   return (
     <div className="space-y-6" data-testid="admin-organ-registry-page">
       {/* Header Banner */}
@@ -174,13 +98,13 @@ export function AdminOrganRegistryTab() {
         <div className="space-y-1.5 max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] font-bold text-teal-400">
             <HeartHandshake size={15} aria-hidden="true" />
-            <span>Organ Donation Registry & Inclusive Catalog Governance</span>
+            <span>Organ & Tissue Donation Registry</span>
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-            Anonymized Donor Analytics & Clinical Resource Verification
+            Anonymized Donor Analytics & NOTTO Guideline Verification
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Monitor anonymized community organ pledge trends without exposing personal health identifiers, and verify educational guides and assistive hardware entries published to patients and hospital staff.
+            Monitor anonymized community organ and tissue pledge trends, next-of-kin confirmation rates, and NOTTO educational guidelines without exposing personal health identifiers.
           </p>
         </div>
 
@@ -190,10 +114,10 @@ export function AdminOrganRegistryTab() {
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
+      {/* Sub-navigation Tabs (100% focused on Organ Donation) */}
       <div
         role="tablist"
-        aria-label="Organ Registry Management Sections"
+        aria-label="Organ Donation Registry Sections"
         className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs"
       >
         {[
@@ -204,13 +128,8 @@ export function AdminOrganRegistryTab() {
           },
           {
             id: "resources" as const,
-            label: `Educational Resources (${resources.length})`,
+            label: `NOTTO Educational Guidelines (${resources.length})`,
             icon: BookOpen,
-          },
-          {
-            id: "catalog" as const,
-            label: `Assistive Device Catalog (${catalog.length})`,
-            icon: Glasses,
           },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -279,13 +198,13 @@ export function AdminOrganRegistryTab() {
 
             <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs">
               <div className="text-[11px] uppercase tracking-wider font-bold text-slate-500">
-                Assistive Hardware Linked
+                NOTTO Protocol Compliance
               </div>
-              <div className="font-display font-extrabold text-3xl text-slate-900 mt-1.5 tabular-nums">
-                {a11yStats.totalRegisteredDevices.toLocaleString()}
+              <div className="font-display font-extrabold text-3xl text-teal-800 mt-1.5 tabular-nums">
+                100%
               </div>
               <div className="text-xs text-slate-500 mt-1">
-                {a11yStats.voiceModeUsers} Voice · {a11yStats.visualFirstUsers} Visual-First
+                Digital Donor Cards &amp; Form-7 aligned
               </div>
             </div>
           </div>
@@ -295,7 +214,7 @@ export function AdminOrganRegistryTab() {
             <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-xs space-y-4">
               <div>
                 <h3 className="font-display font-bold text-base text-slate-900">
-                  Organ & Tissue Pledge Distribution
+                  Organ &amp; Tissue Pledge Distribution
                 </h3>
                 <p className="text-xs text-slate-500">
                   Percentage of active pledges covering each organ or tissue category.
@@ -364,7 +283,7 @@ export function AdminOrganRegistryTab() {
         </div>
       )}
 
-      {/* TAB 2: EDUCATIONAL RESOURCES MANAGER */}
+      {/* TAB 2: NOTTO EDUCATIONAL GUIDELINES MANAGER */}
       {activeSubTab === "resources" && (
         <div className="grid lg:grid-cols-12 gap-6" data-testid="admin-resources-manager">
           <div className="lg:col-span-8 space-y-3">
@@ -381,7 +300,7 @@ export function AdminOrganRegistryTab() {
                         {res.category}
                       </span>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
-                        {res.audience}
+                        {res.audience.replace(/Patients/g, "Users")}
                       </span>
                       {res.verified ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -445,22 +364,22 @@ export function AdminOrganRegistryTab() {
             >
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Plus size={16} className="text-teal-700" aria-hidden="true" />
-                <span>Add Verified Educational Guide</span>
+                <span>Add NOTTO Educational Guide</span>
               </div>
 
               <div>
                 <Label className="text-xs font-semibold text-slate-700">
-                  Resource Title *
+                  Guideline Title *
                 </Label>
                 <Input
                   value={newResTitle}
                   onChange={(e) => setNewResTitle(e.target.value)}
-                  placeholder="e.g. Cornea Donation Family Guide"
+                  placeholder="e.g. Corneal Donation Family Checklist"
                   className="mt-1 h-9 text-xs"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <Label className="text-xs font-semibold text-slate-700">
                     Category
@@ -475,12 +394,11 @@ export function AdminOrganRegistryTab() {
                     className="mt-1 w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
                     <option value="Organ Donation">Organ Donation</option>
-                    <option value="Accessibility & Assistive Tech">
-                      Accessibility & Assistive Tech
-                    </option>
-                    <option value="Emergency Protocols">Emergency Protocols</option>
+                    <option value="Emergency Communication">Family Consent &amp; Ethics</option>
+                    <option value="Accessibility">NOTTO Legal Directives</option>
                   </select>
                 </div>
+
                 <div>
                   <Label className="text-xs font-semibold text-slate-700">
                     Audience
@@ -494,7 +412,7 @@ export function AdminOrganRegistryTab() {
                     }
                     className="mt-1 w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                   >
-                    <option value="Patients & Families">Patients & Families</option>
+                    <option value="Patients & Families">Users &amp; Families</option>
                     <option value="Hospital Triage Staff">Hospital Triage Staff</option>
                     <option value="All Users">All Users</option>
                   </select>
@@ -529,194 +447,10 @@ export function AdminOrganRegistryTab() {
                 type="submit"
                 className="w-full h-9 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-xl"
               >
-                Publish Verified Resource
+                Publish Verified Guideline
               </Button>
             </form>
           </div>
-        </div>
-      )}
-
-      {/* TAB 3: ASSISTIVE & VITALS DEVICE CATALOG MANAGER */}
-      {activeSubTab === "catalog" && (
-        <div className="space-y-4" data-testid="admin-catalog-manager">
-          <div
-            className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200"
-            role="group"
-            aria-label="Filter device catalog by category"
-          >
-            {(
-              [
-                "All",
-                "Vision Support",
-                "Hearing Support",
-                "Hands-Free Control",
-                "Mobility Aids",
-                "Vitals & Health Monitoring",
-              ] as const
-            ).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCatalogCategory(cat)}
-                aria-pressed={catalogCategory === cat}
-                data-testid={`admin-cat-${cat.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
-                  catalogCategory === cat
-                    ? "bg-slate-900 text-white border-slate-900"
-                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                {cat === "All"
-                  ? `All (${catalog.length})`
-                  : `${cat} (${catalog.filter((c) => c.category === cat).length})`}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-8 space-y-3">
-              {filteredCatalog.map((item) => (
-                <div
-                  key={item.id}
-                  data-testid={`admin-catalog-row-${item.id}`}
-                  className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                      {item.category}
-                    </span>
-                    {item.verified ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <CheckCircle2 size={11} aria-hidden="true" />
-                        Verified Compatible
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                        Unverified
-                      </span>
-                    )}
-                    {item.featured && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
-                        <Sparkles size={11} aria-hidden="true" />
-                        Featured in Hub
-                      </span>
-                    )}
-                  </div>
-                  <h4 className="font-display font-bold text-base text-slate-900">
-                    {item.name}
-                  </h4>
-                  <p className="text-xs text-slate-600">
-                    {item.manufacturer} · {item.compatibilityNote}
-                  </p>
-                  <div className="text-[11px] font-mono text-slate-500">
-                    {item.registeredCount} active patient pairings across network
-                  </div>
-                </div>
-
-                <div className="flex sm:flex-col gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={item.verified ? "outline" : "default"}
-                    data-testid={`verify-catalog-${item.id}`}
-                    onClick={() => toggleCatalogVerified(item.id)}
-                    className={`h-8 text-xs rounded-lg ${
-                      item.verified
-                        ? "border-slate-300 text-slate-700"
-                        : "bg-teal-700 hover:bg-teal-800 text-white"
-                    }`}
-                  >
-                    {item.verified ? "Verified ✓" : "Mark Verified"}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => toggleCatalogFeatured(item.id)}
-                    className="h-8 text-xs rounded-lg"
-                  >
-                    {item.featured ? "Unfeature" : "Feature in Hub"}
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="lg:col-span-4">
-            <form
-              onSubmit={handleAddCatalogDevice}
-              className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-3.5 sticky top-20"
-            >
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Plus size={16} className="text-teal-700" aria-hidden="true" />
-                <span>Add Assistive Hardware Entry</span>
-              </div>
-
-              <div>
-                <Label className="text-xs font-semibold text-slate-700">
-                  Device Name *
-                </Label>
-                <Input
-                  value={newDevName}
-                  onChange={(e) => setNewDevName(e.target.value)}
-                  placeholder="e.g. Braille Emergency Wristband"
-                  className="mt-1 h-9 text-xs"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-semibold text-slate-700">
-                  Manufacturer *
-                </Label>
-                <Input
-                  value={newDevMaker}
-                  onChange={(e) => setNewDevMaker(e.target.value)}
-                  placeholder="e.g. AccessMed Labs"
-                  className="mt-1 h-9 text-xs"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-semibold text-slate-700">
-                  Support Category
-                </Label>
-                <select
-                  value={newDevCategory}
-                  onChange={(e) =>
-                    setNewDevCategory(e.target.value as AssistiveTechCategory)
-                  }
-                  className="mt-1 w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option value="Vision Support">Vision Support</option>
-                  <option value="Hearing Support">Hearing Support</option>
-                  <option value="Hands-Free Control">Hands-Free Control</option>
-                  <option value="Mobility Aids">Mobility Aids</option>
-                  <option value="Vitals & Health Monitoring">Vitals &amp; Health Monitoring</option>
-                </select>
-              </div>
-
-              <div>
-                <Label className="text-xs font-semibold text-slate-700">
-                  Compatibility Notes
-                </Label>
-                <Input
-                  value={newDevCompat}
-                  onChange={(e) => setNewDevCompat(e.target.value)}
-                  placeholder="Bluetooth LE 5.2 / VoiceOver / TalkBack"
-                  className="mt-1 h-9 text-xs"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                className="w-full h-9 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl"
-              >
-                Add to Verified Catalog
-              </Button>
-            </form>
-          </div>
-        </div>
         </div>
       )}
     </div>

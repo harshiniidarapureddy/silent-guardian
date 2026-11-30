@@ -5,16 +5,23 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
+  Languages,
+  Loader2,
   Mic,
   MicOff,
   Send,
   Siren,
+  Sparkles,
   Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import { useAccessibility } from "../../context/AccessibilityContext";
 import { AudioWaveform } from "../shared/AudioWaveform";
+import {
+  VOICE_LANGUAGES,
+  getVoiceLanguageOption,
+} from "../../lib/multilingualSpeech";
 
 const QUICK_COMMANDS = [
   "Go to Dashboard",
@@ -100,9 +107,17 @@ export function AdaptiveAssistOverlay() {
     preferences,
     isListening,
     isSpeaking,
+    micState,
+    voiceLocale,
+    enhancedMicMode,
+    interimTranscript,
+    micStatusMessage,
+    activeMicStream,
     lastVoiceTranscript,
     speechSupported,
     transcript,
+    setVoiceLocale,
+    setEnhancedMicMode,
     startListening,
     stopListening,
     executeVoiceCommand,
@@ -112,6 +127,7 @@ export function AdaptiveAssistOverlay() {
   const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
   const [commandInput, setCommandInput] = useState("");
   const [transcriptCollapsed, setTranscriptCollapsed] = useState(true);
+  const currentLangOption = getVoiceLanguageOption(voiceLocale);
 
   const handleManualCommand = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,11 +254,73 @@ export function AdaptiveAssistOverlay() {
               </div>
 
               <div className="p-3.5 space-y-3">
+                {/* Multilingual Language Selector + Enhanced Multilingual Mic Toggle */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="voice-assistant-lang-select"
+                      className="text-[11px] font-semibold text-slate-600 flex items-center gap-1"
+                    >
+                      <Languages size={13} className="text-teal-700" aria-hidden="true" />
+                      <span>Voice Language</span>
+                    </label>
+                    <select
+                      id="voice-assistant-lang-select"
+                      data-testid="voice-assistant-lang-select"
+                      value={voiceLocale}
+                      onChange={(e) => setVoiceLocale(e.target.value)}
+                      className="text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:border-teal-700 cursor-pointer"
+                    >
+                      {VOICE_LANGUAGES.map((opt) => (
+                        <option key={opt.bcp47} value={opt.bcp47}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enhancedMicMode}
+                    data-testid="voice-assistant-enhanced-mic-toggle"
+                    onClick={() => setEnhancedMicMode(!enhancedMicMode)}
+                    className={`w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                      enhancedMicMode
+                        ? "bg-teal-50 border-teal-500 text-teal-900"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 text-left">
+                      <Sparkles
+                        size={12}
+                        className={enhancedMicMode ? "text-teal-700" : "text-slate-500"}
+                        aria-hidden="true"
+                      />
+                      <span>Enhanced Multilingual Mic (All Languages)</span>
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        enhancedMicMode
+                          ? "bg-teal-700 text-white"
+                          : "bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {enhancedMicMode ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                </div>
+
                 {/* Real-Time Audio Input / Output Waveform Panel */}
                 <div
+                  data-mic-state={micState}
                   className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3 transition-colors ${
-                    isListening
+                    micState === "listening"
                       ? "bg-rose-50/80 border-rose-200"
+                      : micState === "processing"
+                      ? "bg-slate-100 border-slate-300"
+                      : micState === "blocked"
+                      ? "bg-amber-50 border-amber-300"
                       : isSpeaking
                       ? "bg-teal-50/80 border-teal-200"
                       : "bg-slate-50 border-slate-200"
@@ -251,22 +329,36 @@ export function AdaptiveAssistOverlay() {
                   <div className="min-w-0">
                     <div
                       className={`text-[11px] font-bold uppercase tracking-wider ${
-                        isListening
+                        micState === "listening"
                           ? "text-rose-700"
+                          : micState === "processing"
+                          ? "text-slate-700"
+                          : micState === "blocked"
+                          ? "text-amber-800"
                           : isSpeaking
                           ? "text-teal-800"
                           : "text-slate-500"
                       }`}
                     >
-                      {isListening
-                        ? "Live Input"
+                      {micState === "listening"
+                        ? `Live Input (${currentLangOption.shortLabel})`
+                        : micState === "processing"
+                        ? "Processing Audio"
+                        : micState === "blocked"
+                        ? "Mic Blocked"
                         : isSpeaking
                         ? "Voice Output"
-                        : "Voice Standby"}
+                        : `Voice Standby (${currentLangOption.shortLabel})`}
                     </div>
                     <div className="text-[11px] text-slate-600 truncate">
-                      {isListening
-                        ? "Listening for command..."
+                      {micState === "listening"
+                        ? enhancedMicMode
+                          ? "Recording for Gemini Audio..."
+                          : `Listening in ${currentLangOption.nativeName}...`
+                        : micState === "processing"
+                        ? "Transcribing speech..."
+                        : micState === "blocked"
+                        ? "Allow mic permission to speak"
                         : isSpeaking
                         ? "Speaking guidance aloud"
                         : "Ready for voice command"}
@@ -275,7 +367,8 @@ export function AdaptiveAssistOverlay() {
                   <AudioWaveform
                     active={isListening || isSpeaking}
                     mode={isListening ? "input" : "output"}
-                    useMicrophone={isListening}
+                    useMicrophone={false}
+                    mediaStream={activeMicStream}
                     variant="modal"
                     theme="light"
                     barCount={16}
@@ -283,19 +376,43 @@ export function AdaptiveAssistOverlay() {
                   />
                 </div>
 
-                {!speechSupported && (
+                {micStatusMessage && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="voice-assistant-status"
+                    className={`rounded-lg border px-2.5 py-2 text-[11px] leading-snug ${
+                      micState === "blocked"
+                        ? "bg-amber-50 border-amber-300 text-amber-950 font-medium"
+                        : "bg-slate-50 border-slate-200 text-slate-700"
+                    }`}
+                  >
+                    {micStatusMessage}
+                  </div>
+                )}
+
+                {!speechSupported && !micStatusMessage && (
                   <div
                     role="status"
                     className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2 text-[11px] text-slate-700 leading-snug"
                   >
-                    Live browser microphone dictation is unavailable here. Quick commands, typed commands, and spoken audio readouts remain fully active.
+                    Browser speech recognition unavailable—Enhanced Multilingual Mic (Gemini Audio), quick commands, and typed commands remain active.
                   </div>
                 )}
 
                 <div className="text-xs text-slate-700">
-                  {isListening ? (
+                  {interimTranscript ? (
                     <span className="font-semibold text-teal-800">
-                      Listening for your voice command...
+                      Hearing: "{interimTranscript}"
+                    </span>
+                  ) : micState === "processing" ? (
+                    <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
+                      <Loader2 size={13} className="animate-spin text-teal-700" aria-hidden="true" />
+                      Transcribing your voice command...
+                    </span>
+                  ) : isListening ? (
+                    <span className="font-semibold text-teal-800">
+                      Listening in {currentLangOption.label}...
                     </span>
                   ) : lastVoiceTranscript ? (
                     <span>
@@ -363,6 +480,7 @@ export function AdaptiveAssistOverlay() {
 
             <button
               type="button"
+              disabled={micState === "processing"}
               onClick={() => {
                 if (isListening) {
                   stopListening();
@@ -375,16 +493,28 @@ export function AdaptiveAssistOverlay() {
               aria-label={
                 isListening
                   ? "Stop voice assistant listening"
+                  : micState === "processing"
+                  ? "Transcribing voice input"
                   : "Activate voice assistant microphone"
               }
               data-testid="floating-voice-mic-btn"
+              data-mic-state={micState}
               className={`min-h-[56px] min-w-[56px] px-4 rounded-full font-bold text-sm shadow-2xl border-2 flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-teal-500/40 ${
-                isListening
+                micState === "processing"
+                  ? "bg-slate-700 text-white border-teal-300 cursor-wait"
+                  : isListening
                   ? "bg-red-700 hover:bg-red-800 text-white border-white"
+                  : micState === "blocked"
+                  ? "bg-amber-700 hover:bg-amber-800 text-white border-amber-200"
                   : "bg-slate-900 hover:bg-teal-800 text-white border-teal-300"
               }`}
             >
-              {isListening ? (
+              {micState === "processing" ? (
+                <>
+                  <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+                  <span>Processing</span>
+                </>
+              ) : isListening ? (
                 <>
                   <MicOff size={20} aria-hidden="true" />
                   <span>Listening</span>

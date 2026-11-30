@@ -368,12 +368,40 @@ export function AwarenessMotionStage({
       const cy = h * 0.48;
 
       ctx.save();
-      // Torso outline
-      ctx.fillStyle = "rgba(30, 41, 59, 0.82)";
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.5)";
+      // Torso outline (person lying on firm flat surface)
+      ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.roundRect(cx - 108, cy - 72, 216, 156, 36);
+      ctx.roundRect(cx - 108, cy - 52, 216, 152, 36);
+      ctx.fill();
+      ctx.stroke();
+
+      // Articulated Responder Shoulders & Straight Locked Arms pressing in 110 BPM rhythm
+      const shoulderY = cy - 122 + pressDepth * 14;
+      ctx.strokeStyle = "#38BDF8";
+      ctx.lineWidth = 14;
+      ctx.lineCap = "round";
+      // Left arm straight down to center chest
+      ctx.beginPath();
+      ctx.moveTo(cx - 56, shoulderY);
+      ctx.lineTo(cx - 10, cy + 12 + pressDepth * 10);
+      ctx.stroke();
+      // Right arm straight down to center chest
+      ctx.beginPath();
+      ctx.moveTo(cx + 56, shoulderY);
+      ctx.lineTo(cx + 10, cy + 12 + pressDepth * 10);
+      ctx.stroke();
+      // Responder shoulders & head silhouette
+      ctx.fillStyle = "#0F766E";
+      ctx.strokeStyle = "#99F6E4";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(cx - 72, shoulderY - 14, 144, 24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, shoulderY - 30, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -381,11 +409,11 @@ export function AwarenessMotionStage({
       ctx.strokeStyle = `rgba(45, 212, 191, ${0.4 + 0.6 * pressDepth})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(cx, cy + 4, 34 + pressDepth * 14, 0, Math.PI * 2);
+      ctx.arc(cx, cy + 14, 34 + pressDepth * 14, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Animated pressing hands circle
-      const handY = cy + 4 + pressDepth * 10;
+      // Animated pressing interlocked hands
+      const handY = cy + 14 + pressDepth * 10;
       ctx.fillStyle = "#0F766E";
       ctx.strokeStyle = "#99F6E4";
       ctx.lineWidth = 3;
@@ -615,6 +643,162 @@ export function AwarenessMotionStage({
       ctx.restore();
     };
 
+    const drawSyrupDosingScene = (w: number, h: number, t: number) => {
+      // Lively Caregiver Action: Shaking bottle -> Drawing calibrated 5.0 mL syringe -> Eye-level check
+      const cycle = (t * 0.28) % 1;
+      const shakeAngle = cycle < 0.28 ? Math.sin(t * 24) * 0.14 : 0;
+      const fillRatio =
+        cycle < 0.28
+          ? 0.08
+          : cycle < 0.72
+          ? 0.08 + ((cycle - 0.28) / 0.44) * 0.42
+          : 0.5; // 5.0 mL out of 10 mL
+      const mlValue = (fillRatio * 10).toFixed(1);
+
+      // Left: Animated Oral Suspension Bottle being shaken calmly
+      const bx = w * 0.21;
+      const by = h * 0.48;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(shakeAngle);
+      // Cap
+      ctx.fillStyle = "#CBD5E1";
+      ctx.beginPath();
+      ctx.roundRect(-24, -108, 48, 22, 6);
+      ctx.fill();
+      // Amber glass bottle body
+      ctx.fillStyle = "rgba(180, 83, 9, 0.85)";
+      ctx.strokeStyle = "#FCD34D";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-50, -86, 100, 168, 20);
+      ctx.fill();
+      ctx.stroke();
+      // White clinical label
+      ctx.fillStyle = "#F8FAFC";
+      ctx.beginPath();
+      ctx.roundRect(-42, -52, 84, 96, 8);
+      ctx.fill();
+      ctx.fillStyle = "#0F766E";
+      ctx.font = "800 10px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("ORAL SYRUP", 0, -32);
+      ctx.fillStyle = "#0F172A";
+      ctx.font = "800 11px Inter, sans-serif";
+      ctx.fillText("Paracetamol", 0, -14);
+      ctx.fillStyle = "#475569";
+      ctx.font = "700 10px monospace";
+      ctx.fillText("250mg / 5mL", 0, 6);
+      ctx.fillStyle = "#0F766E";
+      ctx.fillText(cycle < 0.28 ? "SHAKING..." : "MIXED OK", 0, 28);
+      ctx.restore();
+
+      // Center: Calibrated 10 mL Oral Syringe held upright at Eye Level
+      const sx = w * 0.5;
+      const sy = h * 0.18;
+      const barrelW = 54;
+      const barrelH = 224;
+      const liquidH = Math.round(barrelH * fillRatio);
+      const meniscusY = sy + barrelH - liquidH;
+
+      ctx.save();
+      // Syringe barrel
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+      ctx.strokeStyle = "#E2E8F0";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(sx - barrelW / 2, sy, barrelW, barrelH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Oral syringe liquid column (crisp emerald/teal)
+      ctx.fillStyle = "rgba(20, 184, 166, 0.82)";
+      ctx.beginPath();
+      ctx.roundRect(sx - barrelW / 2 + 4, meniscusY, barrelW - 8, liquidH - 3, 6);
+      ctx.fill();
+
+      // Plunger rod moving smoothly upward
+      ctx.fillStyle = "#94A3B8";
+      ctx.fillRect(sx - 6, meniscusY - 58, 12, 54);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.beginPath();
+      ctx.roundRect(sx - barrelW / 2 + 6, meniscusY - 8, barrelW - 12, 10, 4);
+      ctx.fill();
+
+      // Calibration ticks (2.5, 5.0, 7.5, 10.0 mL)
+      [2.5, 5, 7.5, 10].forEach((mark) => {
+        const yMark = sy + barrelH - (mark / 10) * barrelH;
+        ctx.strokeStyle = mark === 5 ? "#5EEAD4" : "#94A3B8";
+        ctx.lineWidth = mark === 5 ? 3 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx + barrelW / 2 - 14, yMark);
+        ctx.lineTo(sx + barrelW / 2 + 6, yMark);
+        ctx.stroke();
+
+        ctx.fillStyle = mark === 5 ? "#5EEAD4" : "#CBD5E1";
+        ctx.font = mark === 5 ? "800 12px monospace" : "600 10px monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(`${mark} mL`, sx + barrelW / 2 + 12, yMark + 4);
+      });
+
+      // Eye-Level Alignment Sightline Laser when close to 5.0 mL
+      if (cycle >= 0.65) {
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "#2DD4BF";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx - 128, meniscusY);
+        ctx.lineTo(sx + 124, meniscusY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Right: WHO Safe mL Verification HUD Card
+      const hx = w * 0.67;
+      const hy = h * 0.24;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+      ctx.strokeStyle = "#2DD4BF";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(hx, hy, 250, 198, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5EEAD4";
+      ctx.font = "700 11px monospace";
+      ctx.fillText("WHO SAFE mL DOSING GUIDE", hx + 18, hy + 28);
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "800 32px monospace";
+      ctx.fillText(`${mlValue} mL`, hx + 18, hy + 72);
+
+      ctx.fillStyle = "#99F6E4";
+      ctx.font = "700 11px Inter, sans-serif";
+      ctx.fillText("5.0 mL = 1 Standard Teaspoon", hx + 18, hy + 98);
+
+      ctx.fillStyle = "rgba(20, 184, 166, 0.2)";
+      ctx.beginPath();
+      ctx.roundRect(hx + 18, hy + 116, 214, 34, 8);
+      ctx.fill();
+      ctx.fillStyle = "#CCFBF1";
+      ctx.font = "700 11px monospace";
+      ctx.fillText(
+        cycle < 0.28
+          ? "STEP 1: SHAKE BOTTLE 10 SEC"
+          : cycle < 0.72
+          ? "STEP 2: DRAW CALIBRATED mL"
+          : "STEP 3: EYE-LEVEL VERIFIED ✓",
+        hx + 28,
+        hy + 137
+      );
+
+      ctx.fillStyle = "#FCA5A5";
+      ctx.font = "700 10px monospace";
+      ctx.fillText("NEVER USE KITCHEN SPOONS", hx + 18, hy + 176);
+      ctx.restore();
+    };
+
     let frameTimerId: number | null = null;
     let disposed = false;
 
@@ -630,11 +814,11 @@ export function AwarenessMotionStage({
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Deep clinical studio backdrop (semi-transparent over thumbnail for rich visual context)
+      // Deep clinical studio vignette (lets animated clinical photography breathe underneath)
       const bg = ctx.createLinearGradient(0, 0, w, h);
-      bg.addColorStop(0, "rgba(2, 6, 23, 0.84)");
-      bg.addColorStop(0.5, "rgba(15, 23, 42, 0.78)");
-      bg.addColorStop(1, "rgba(17, 94, 89, 0.74)");
+      bg.addColorStop(0, "rgba(2, 6, 23, 0.72)");
+      bg.addColorStop(0.5, "rgba(15, 23, 42, 0.64)");
+      bg.addColorStop(1, "rgba(17, 94, 89, 0.68)");
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, w, h);
 
@@ -656,6 +840,9 @@ export function AwarenessMotionStage({
           break;
         case "organ_donation":
           drawOrganDonationScene(w, h, t);
+          break;
+        case "syrup_dosing":
+          drawSyrupDosingScene(w, h, t);
           break;
         default:
           drawVitalsBpScene(w, h, t);
@@ -685,14 +872,16 @@ export function AwarenessMotionStage({
       data-testid="awareness-motion-stage"
       data-scene-type={sceneType}
     >
-      {/* Subtle Contextual Clinical Backdrop Photo */}
+      {/* Lively Clinical Action Backdrop Photo with Gentle Ken Burns Motion */}
       {thumbnailSrc && (
         <img
           src={thumbnailSrc}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-30 scale-105"
+          className={`absolute inset-0 w-full h-full object-cover opacity-50 transition-transform duration-[8000ms] ease-out ${
+            isPlaying ? "scale-112 translate-x-1" : "scale-105"
+          }`}
         />
       )}
 

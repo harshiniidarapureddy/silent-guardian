@@ -4,7 +4,7 @@ import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
-import { Activity, Users, BedDouble, Siren, Truck, UserCog, Pill, Hospital as HospitalIcon, Search, Check, RefreshCw, Star, Award, Clock, Languages, Glasses } from "lucide-react";
+import { Activity, Users, BedDouble, Siren, Truck, UserCog, Pill, Hospital as HospitalIcon, Search, Check, RefreshCw, Star, Award, Clock, Languages } from "lucide-react";
 import { toast } from "sonner";
 import { CatalogPagination } from "../components/ui/CatalogPagination";
 import DashShell, { NavItem } from "../components/DashShell";
@@ -15,18 +15,25 @@ import {
   filterHospitalPatients,
 } from "../lib/portalInclusiveData";
 import { PatientClinicalDirectivesModal } from "../components/hospital/HospitalInclusiveTriagePanel";
-import { HospitalSpecialDevicesTab } from "../components/hospital/HospitalSpecialDevicesTab";
+import { HospitalMedicinesMachinesStock } from "../components/hospital/HospitalMedicinesMachinesStock";
+import {
+  getHospitalFacilityVisual,
+  HOSPITAL_INTERIOR_VISUALS,
+  getHospitalFallbackVisual,
+} from "../lib/hospitalImages";
+import { resolveRealAssetUrl } from "../components/shared/realAssetResolver";
+import defaultClinicianAvatar from "../assets/images/avatar_patient_male_1795617462037.jpg";
 import { PatientRecord, BedCapacity, Ambulance, Doctor, PharmacyItem, Hospital } from "../types";
 
 const NAV: NavItem[] = [
   { key: "overview", to: "/hospital", label: "Command Center", icon: Activity, exact: true },
-  { key: "intake", to: "/hospital/intake", label: "Patient Intake (550+)", icon: Users },
-  { key: "special-devices", to: "/hospital/special-devices", label: "Special Devices & Stock", icon: Glasses },
+  { key: "intake", to: "/hospital/intake", label: "User Intake (550+)", icon: Users },
+  { key: "medicines-machines", to: "/hospital/medicines-machines", label: "Medicines & Machines", icon: Pill },
   { key: "beds", to: "/hospital/beds", label: "Beds & Capacity", icon: BedDouble },
   { key: "interior", to: "/hospital/interior", label: "Interior & Rooms (500+)", icon: HospitalIcon },
   { key: "ambulances", to: "/hospital/ambulances", label: "Ambulance Fleet", icon: Truck },
   { key: "doctors", to: "/hospital/doctors", label: "Medical Staff", icon: UserCog },
-  { key: "pharmacy", to: "/hospital/pharmacy", label: "Pharmacy Stock", icon: Pill },
+  { key: "pharmacy", to: "/hospital/pharmacy", label: "ER Pharmacy (520+)", icon: Pill },
 ];
 
 function StatCard({ label, value, hint, icon: I, tone = "teal" }: any) {
@@ -63,25 +70,54 @@ function Overview() {
   const b: BedCapacity = data.beds || { total: 240, available: 58, icu_available: 6, er_available: 7, ventilator_available: 3 };
   const a = data.ambulances || { total: 5, out: 2, available: 3 };
 
+  const commandVisual = getHospitalFacilityVisual("hospital-command-hq", 1);
+
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl bg-gradient-to-br from-amber-600 to-orange-600 text-white p-7 shadow-lg">
-        <div className="text-xs uppercase tracking-[0.2em] font-bold text-amber-100">
-          Hospital Command Center
+      <div className="rounded-3xl bg-slate-900 text-white overflow-hidden border border-slate-800 shadow-lg grid lg:grid-cols-12">
+        <div className="lg:col-span-7 p-7 flex flex-col justify-center">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="uppercase tracking-[0.2em] font-bold text-amber-400">
+              Hospital Command Center
+            </span>
+            <span className="text-slate-600" aria-hidden="true">·</span>
+            <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
+              Verified Facility
+            </span>
+            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30 text-[10px] font-semibold">
+              24/7 Trauma Center
+            </span>
+          </div>
+          <h2 className="font-display mt-2.5 text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Emergency Operational Overview
+          </h2>
+          <p className="mt-2 text-slate-300 text-sm max-w-xl leading-relaxed">
+            Real-time user triage queue, ICU bed capacity, medicines &amp; medical machines inventory, ambulance dispatch status, and on-duty resuscitation teams.
+          </p>
         </div>
-        <h2 className="font-display mt-2 text-2xl sm:text-3xl font-bold tracking-tight">
-          Emergency Operational Overview
-        </h2>
-        <p className="mt-2 text-amber-50/90 text-sm max-w-xl">
-          Real-time triage queue, ICU bed capacity, ambulance dispatch status, and on-duty resuscitation teams.
-        </p>
+
+        <div className="lg:col-span-5 relative min-h-[190px] bg-slate-950">
+          <img
+            src={resolveRealAssetUrl(commandVisual.dataUri)}
+            alt={`Hospital Command Center — ${commandVisual.wingType}`}
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = getHospitalFallbackVisual();
+            }}
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-slate-900/70 via-transparent to-transparent lg:block hidden" />
+          <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/85 border border-white/15 text-[11px] font-semibold text-white">
+            {commandVisual.label}
+          </div>
+        </div>
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Total Intake"
           value={550}
-          hint="Active patient registry"
+          hint="Active user registry"
           icon={Users}
         />
         <StatCard
@@ -200,14 +236,14 @@ function PatientIntake() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-2xl font-bold text-slate-900">
-            Emergency Triage & Intake Queue
+            Emergency Triage &amp; User Intake Queue
           </h2>
           <p className="text-sm text-slate-600 mt-1">
-            Fast-scan triage list of 550+ patients. Open View Details on any row for full clinical, accessibility, and organ donor directives.
+            Fast-scan triage list of 550+ users. Open View Details on any row for full clinical, accessibility, and organ donor directives.
           </p>
         </div>
         <Badge variant="default" className="bg-amber-50 text-amber-900 border-amber-300 font-bold tabular-nums self-start">
-          {filtered.length} Patients in Queue
+          {filtered.length} Users in Queue
         </Badge>
       </div>
 
@@ -221,7 +257,7 @@ function PatientIntake() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search patient name, complaint, blood group, or doctor..."
+            placeholder="Search user name, complaint, blood group, or doctor..."
             className="pl-10 h-10"
           />
         </div>
@@ -267,7 +303,7 @@ function PatientIntake() {
           <Table data-testid="hospital-intake-table">
             <TableHeader>
               <TableRow>
-                <TableHead className="px-4">Patient</TableHead>
+                <TableHead className="px-4">User</TableHead>
                 <TableHead className="px-3">Age / Gender</TableHead>
                 <TableHead className="px-3">Triage Complaint</TableHead>
                 <TableHead className="px-3">Severity</TableHead>
@@ -351,7 +387,7 @@ function PatientIntake() {
         {/* Pagination Bar */}
         <div className="px-5 py-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
           <div>
-            Showing {filtered.length === 0 ? 0 : (page - 1) * perPage + 1} - {Math.min(page * perPage, filtered.length)} of {filtered.length} patients
+            Showing {filtered.length === 0 ? 0 : (page - 1) * perPage + 1} - {Math.min(page * perPage, filtered.length)} of {filtered.length} users
           </div>
           <div className="flex gap-2">
             <Button
@@ -414,7 +450,7 @@ function BedsAndCapacity() {
           Hospital Bed & Resuscitation Capacity Management
         </h2>
         <p className="text-sm text-slate-600 mt-1">
-          Adjust live bed counts to broadcast verified availability to dispatch ambulances and triage patients.
+          Adjust live bed counts to broadcast verified availability to dispatch ambulances and triage users.
         </p>
       </div>
 
@@ -732,11 +768,16 @@ function Doctors() {
             <div className="space-y-3">
               <div className="flex items-start gap-3.5">
                 <img
-                  src={d.photo_url || "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&auto=format&fit=crop&q=80"}
+                  src={
+                    d.photo_url && !d.photo_url.includes("unsplash.com")
+                      ? resolveRealAssetUrl(d.photo_url, defaultClinicianAvatar)
+                      : defaultClinicianAvatar
+                  }
                   alt={d.name}
-                  className="w-16 h-16 rounded-xl object-cover border border-slate-200 shadow-sm flex-shrink-0"
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-xl object-cover object-top border border-slate-200 shadow-sm flex-shrink-0"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = "https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=200&auto=format&fit=crop&q=80";
+                    (e.currentTarget as HTMLImageElement).src = defaultClinicianAvatar;
                   }}
                 />
                 <div className="min-w-0 flex-1">
@@ -999,12 +1040,12 @@ function HospitalInteriorEquipment() {
 
   if (!selectedHospital) return null;
 
-  const photos = selectedHospital.photos || {
-    exterior: "https://images.unsplash.com/photo-1587351021759-3e566b6af7cc?w=800&auto=format&fit=crop&q=80",
-    interior_icu: "https://images.unsplash.com/photo-1516549655169-df83a0774514?w=800&auto=format&fit=crop&q=80",
-    interior_ward: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&auto=format&fit=crop&q=80",
-    equipment_suite: "https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=800&auto=format&fit=crop&q=80",
-    er_bay: "https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?w=800&auto=format&fit=crop&q=80",
+  const photos = {
+    exterior: resolveRealAssetUrl(getHospitalFacilityVisual(selectedHospital.id).dataUri),
+    interior_icu: resolveRealAssetUrl(HOSPITAL_INTERIOR_VISUALS.interior_icu),
+    interior_ward: resolveRealAssetUrl(HOSPITAL_INTERIOR_VISUALS.interior_ward),
+    equipment_suite: resolveRealAssetUrl(HOSPITAL_INTERIOR_VISUALS.equipment_suite),
+    er_bay: resolveRealAssetUrl(HOSPITAL_INTERIOR_VISUALS.er_bay),
   };
 
   const details = selectedHospital.interior_details || {
@@ -1119,7 +1160,11 @@ function HospitalInteriorEquipment() {
           <div className="relative rounded-2xl overflow-hidden aspect-video md:aspect-[21/9] max-h-[380px] bg-slate-900 border border-slate-200 shadow-inner group">
             <img
               src={currentPhotoInfo.img}
-              alt={currentPhotoInfo.label}
+              alt={`${selectedHospital.name} — ${currentPhotoInfo.label}`}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = getHospitalFallbackVisual();
+              }}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
@@ -1220,7 +1265,8 @@ export default function HospitalDashboard() {
       <Routes>
         <Route path="/" element={<Overview />} />
         <Route path="/intake" element={<PatientIntake />} />
-        <Route path="/special-devices" element={<HospitalSpecialDevicesTab />} />
+        <Route path="/medicines-machines" element={<HospitalMedicinesMachinesStock />} />
+        <Route path="/special-devices" element={<HospitalMedicinesMachinesStock initialTab="special_devices" />} />
         <Route path="/beds" element={<BedsAndCapacity />} />
         <Route path="/interior" element={<HospitalInteriorEquipment />} />
         <Route path="/ambulances" element={<Ambulances />} />

@@ -18,6 +18,21 @@ import { useAccessibility } from "../context/AccessibilityContext";
 import { useFirebase } from "../context/FirebaseContext";
 import { AccessibilityOnboardingModal } from "./accessibility/AccessibilityOnboardingModal";
 import { AdaptiveAssistOverlay, VisualFirstAlertBanner } from "./accessibility/AdaptiveAssistOverlay";
+import {
+  AnimatedAvatarSelectorModal,
+  AvatarDisplay,
+} from "./shared/AnimatedAvatar";
+import {
+  getAnimatedAvatarById,
+  loadSelectedAvatarId,
+} from "../lib/animatedAvatars";
+
+function resolveClinicalAvatarUrl(url?: string | null): string | null {
+  if (!url || url.includes("dicebear.com") || url.includes("unsplash.com")) {
+    return null;
+  }
+  return url;
+}
 
 
 export interface NavItem {
@@ -45,11 +60,18 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
     toggleVisualFirstMode,
     openOnboardingPrompt,
   } = useAccessibility();
-  const { signOutFirebase } = useFirebase();
+  const { signOutFirebase, localSyncMode } = useFirebase();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [a11yMenuOpen, setA11yMenuOpen] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [avatarModalOpen, setAvatarModalOpen] = useState(false);
   const a11yMenuRef = useRef<HTMLDivElement>(null);
+  const avatarMenuRef = useRef<HTMLDivElement>(null);
+
+  const [selectedAvatarId, setSelectedAvatarId] = useState<string>(() =>
+    loadSelectedAvatarId(u?.id)
+  );
 
   const [photoUrl, setPhotoUrl] = useState<string | null>(() => {
     if (!u) return null;
@@ -57,31 +79,25 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
       const prof = localStorage.getItem(`sg_profile_${u.id}`);
       if (prof) {
         const parsed = JSON.parse(prof);
-        const url = parsed.photo_url;
-        if (url && url.includes("unsplash.com")) {
-          return "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04";
-        }
-        return url || "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04";
+        return resolveClinicalAvatarUrl(parsed.photo_url);
       }
     } catch {}
-    return "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04";
+    return null;
   });
 
   useEffect(() => {
     const handleProfileUpdate = () => {
+      setSelectedAvatarId(loadSelectedAvatarId(u?.id));
       if (u) {
         try {
           const prof = localStorage.getItem(`sg_profile_${u.id}`);
           if (prof) {
             const parsed = JSON.parse(prof);
-            const url = parsed.photo_url;
-            if (url && url.includes("unsplash.com")) {
-              setPhotoUrl("https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04");
-            } else {
-              setPhotoUrl(url || "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04");
-            }
+            setPhotoUrl(resolveClinicalAvatarUrl(parsed.photo_url));
+            return;
           }
         } catch {}
+        setPhotoUrl(null);
       }
     };
 
@@ -91,17 +107,23 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
       window.removeEventListener("storage", handleProfileUpdate);
       window.removeEventListener("profile-updated", handleProfileUpdate);
     };
-  }, [u?.id]);
+  }, [u?.id, u?.role]);
 
   useEffect(() => {
-    if (!a11yMenuOpen) return;
+    if (!a11yMenuOpen && !avatarMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       if (a11yMenuRef.current && !a11yMenuRef.current.contains(e.target as Node)) {
         setA11yMenuOpen(false);
       }
+      if (avatarMenuRef.current && !avatarMenuRef.current.contains(e.target as Node)) {
+        setAvatarMenuOpen(false);
+      }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setA11yMenuOpen(false);
+      if (e.key === "Escape") {
+        setA11yMenuOpen(false);
+        setAvatarMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleEsc);
@@ -109,7 +131,7 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [a11yMenuOpen]);
+  }, [a11yMenuOpen, avatarMenuOpen]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
@@ -184,21 +206,24 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
           })}
         </nav>
 
-        {/* User Card with Photo Avatar */}
+        {/* User Card with Persistent Animated Avatar */}
         <div className="p-3 border-t border-slate-200">
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-3">
             <div className="flex items-center gap-3">
-              {photoUrl ? (
-                <img
-                  src={photoUrl}
-                  alt={u?.preferred_name || "Profile"}
-                  className="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-sm flex-shrink-0"
+              <button
+                type="button"
+                onClick={() => setAvatarModalOpen(true)}
+                title="Change Animated Avatar"
+                className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+              >
+                <AvatarDisplay
+                  photoUrl={photoUrl}
+                  fallbackAvatarId={selectedAvatarId}
+                  size="sm"
+                  alt={u?.preferred_name || "User Profile"}
+                  showLiveDot
                 />
-              ) : (
-                <div className={`w-10 h-10 rounded-xl ${accentColor} text-white flex items-center justify-center font-bold text-sm shadow-sm flex-shrink-0`}>
-                  {(u?.preferred_name || u?.email || "U")[0].toUpperCase()}
-                </div>
-              )}
+              </button>
               <div className="min-w-0 flex-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 capitalize">
                   {u?.role === "patient" ? "User" : (u?.role || "User")}
@@ -399,14 +424,104 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
             </div>
             )}
 
-            <span className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full border ${accentPill}`}>
-              <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-              Live Network
-            </span>
+            {localSyncMode && (
+              <span
+                data-testid="header-local-sync-badge"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-[11px] font-semibold whitespace-nowrap"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-teal-600" />
+                Connected via Local Sync Mode.
+              </span>
+            )}
+
             <NotificationCenter />
-            <Button variant="ghost" onClick={doLogout} className="rounded-full lg:hidden" aria-label="Sign out">
-              <LogOut size={16} aria-hidden="true" />
-            </Button>
+
+            {/* Top-Right Persistent Animated Avatar Menu */}
+            <div className="relative" ref={avatarMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAvatarMenuOpen((o) => !o)}
+                aria-expanded={avatarMenuOpen}
+                aria-haspopup="menu"
+                data-testid="header-avatar-menu-btn"
+                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full border border-slate-200 bg-white hover:border-teal-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+              >
+                <AvatarDisplay
+                  photoUrl={photoUrl}
+                  fallbackAvatarId={selectedAvatarId}
+                  size="xs"
+                  alt={u?.preferred_name || "User Avatar"}
+                  showLiveDot
+                />
+                <span className="hidden sm:inline text-xs font-semibold text-slate-800 max-w-[110px] truncate">
+                  {u?.preferred_name || "User"}
+                </span>
+              </button>
+
+              {avatarMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="User Avatar and Account Menu"
+                  data-testid="header-avatar-menu"
+                  className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-3 space-y-2 z-50"
+                >
+                  <div className="px-2 py-1.5 border-b border-slate-100 flex items-center gap-2.5">
+                    <AvatarDisplay
+                      photoUrl={photoUrl}
+                      fallbackAvatarId={selectedAvatarId}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        {u?.preferred_name || "Care Preempt User"}
+                      </div>
+                      <div className="text-[11px] text-teal-700 font-medium truncate">
+                        {getAnimatedAvatarById(selectedAvatarId).name}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="header-open-avatar-selector"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      setAvatarModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-teal-800 bg-teal-50/70 hover:bg-teal-100/70 text-left transition-colors"
+                  >
+                    <Sparkles size={14} aria-hidden="true" />
+                    <span>Choose Your Animated Avatar</span>
+                  </button>
+                  {isPatientRole && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAvatarMenuOpen(false);
+                        navigate("/patient/profile");
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 text-left transition-colors"
+                    >
+                      <SlidersHorizontal size={14} className="text-slate-500" aria-hidden="true" />
+                      <span>User Profile & Settings</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      doLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-red-700 hover:bg-red-50 text-left transition-colors"
+                  >
+                    <LogOut size={14} aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -420,7 +535,19 @@ export default function DashShell({ title, nav, children, accent = "teal" }: Das
         </div>
       </main>
 
-      {/* Patient-Only Inclusive Onboarding & Adaptive Overlays */}
+      {/* Persistent Animated Avatar Selector Modal */}
+      <AnimatedAvatarSelectorModal
+        open={avatarModalOpen}
+        selectedAvatarId={selectedAvatarId}
+        userId={u?.id}
+        onSelect={(spec) => {
+          setSelectedAvatarId(spec.id);
+          setPhotoUrl(null);
+        }}
+        onClose={() => setAvatarModalOpen(false)}
+      />
+
+      {/* User-Only Inclusive Onboarding & Adaptive Overlays */}
       {isPatientRole && (
         <>
           <AccessibilityOnboardingModal />

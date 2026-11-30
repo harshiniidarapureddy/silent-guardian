@@ -1,4 +1,5 @@
 import express from "express";
+import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
@@ -55,10 +56,10 @@ export function resolveServerConfig(
 
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: "15mb" }));
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok" });
+  res.json({ status: "ok", service: "care-preempt" });
 });
 
 // In-memory OTP store for email verification
@@ -69,44 +70,146 @@ interface OtpRecord {
 }
 const otpStore = new Map<string, OtpRecord>();
 
-// Initialize GoogleGenAI client on server
+// Initialize GoogleGenAI client on server with required client header
 const apiKey = process.env.GEMINI_API_KEY || "";
 let aiClient: GoogleGenAI | null = null;
 if (apiKey) {
-  aiClient = new GoogleGenAI({ apiKey });
+  aiClient = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
+const TRANSCRIBE_ALLOWED_MIMES = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/wav",
+  "audio/mpeg",
+]);
+const MAX_TRANSCRIBE_BASE64_CHARS = 12 * 1024 * 1024; // ~9MB raw audio
+
+function normalizeServerAudioMime(rawMime: unknown): string | null {
+  if (typeof rawMime !== "string" || !rawMime.trim()) return null;
+  const base = rawMime.split(";")[0].trim().toLowerCase();
+  if (base === "audio/x-m4a" || base === "audio/m4a" || base === "video/mp4") {
+    return "audio/mp4";
+  }
+  if (base === "audio/x-wav") {
+    return "audio/wav";
+  }
+  return TRANSCRIBE_ALLOWED_MIMES.has(base) ? base : null;
+}
+
+// Universal Multilingual Audio Transcription Endpoint (MediaRecorder -> Gemini 2.5 Flash)
+app.post("/api/transcribe", async (req, res) => {
+  const { audioBase64, mimeType, language = "en-IN" } = req.body || {};
+
+  if (typeof audioBase64 !== "string" || !audioBase64.trim()) {
+    return res.status(400).json({ error: "Recorded audio payload is required." });
+  }
+
+  const cleanBase64 = audioBase64.replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+  if (!cleanBase64 || cleanBase64.length > MAX_TRANSCRIBE_BASE64_CHARS) {
+    return res.status(400).json({
+      error: "Audio clip exceeds the maximum allowed size (9MB). Please record a shorter message.",
+    });
+  }
+
+  if (!/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+    return res.status(400).json({ error: "Invalid base64 audio payload." });
+  }
+
+  const safeMime = normalizeServerAudioMime(mimeType);
+  if (!safeMime) {
+    return res.status(400).json({
+      error: "Unsupported audio format. Supported formats: audio/webm, audio/mp4, audio/ogg, audio/wav, audio/mpeg.",
+    });
+  }
+
+  if (!aiClient) {
+    return res.status(503).json({
+      error: "Gemini Audio transcription is not configured on this server (missing GEMINI_API_KEY).",
+    });
+  }
+
+  const safeLang =
+    typeof language === "string" && /^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/.test(language.trim())
+      ? language.trim()
+      : "en-IN";
+
+  try {
+    const prompt = `Transcribe this audio accurately in its spoken language (supports English, Telugu, Hindi, Tamil, Kannada, Bengali, Spanish, and code-mixed Tenglish/Hinglish). Selected UI language hint: ${safeLang}. Return ONLY the transcribed text.`;
+
+    const response = await aiClient.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: safeMime,
+              data: cleanBase64,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+    });
+
+    const transcript = (response.text || "").trim();
+    return res.json({
+      transcript,
+      language: safeLang,
+      model: "gemini-2.5-flash",
+    });
+  } catch (error: any) {
+    console.warn("Gemini audio transcription failed:", error?.message || error);
+    return res.status(502).json({
+      error: "Audio transcription service temporarily unavailable. Please try again or type your message.",
+    });
+  }
+});
+
+function buildFallbackClinicalSearch(query: string) {
+  return {
+    answer: `Clinical Guidance Summary for "${query}":\n• Immediate Assessment: Monitor core vital signs (temperature, pulse, blood pressure, oxygen saturation) and maintain hydration and rest.\n• Red-Flag Escalation: Seek urgent emergency evaluation (call 108 / visit nearest ER) for chest pain, acute shortness of breath, sudden neurological deficits, or persistent high fever.\n• Next Step: Consult a licensed physician or use Care Preempt AI Triage for structured symptom review.`,
+    groundingChunks: [
+      {
+        web: {
+          uri: "https://www.who.int/emergencies/disease-outbreak-news",
+          title: "World Health Organization (WHO) Clinical Guidance",
+        },
+      },
+      {
+        web: {
+          uri: "https://www.icmr.gov.in/",
+          title: "Indian Council of Medical Research (ICMR) Health Protocols",
+        },
+      },
+    ],
+    webSearchQueries: [query, `${query} clinical treatment guidelines`],
+    simulated: true,
+  };
 }
 
 // 1. Google Search Grounding Endpoint for Real-time Clinical & Medical Inquiries
 app.post("/api/gemini/grounded-health-search", async (req, res) => {
+  const { query, language = "en" } = req.body || {};
+  if (!query || typeof query !== "string" || !query.trim()) {
+    return res.status(400).json({ error: "Search query is required" });
+  }
+
+  const trimmedQuery = query.trim();
+
+  if (!aiClient) {
+    return res.json(buildFallbackClinicalSearch(trimmedQuery));
+  }
+
   try {
-    const { query, language = "en" } = req.body;
-    if (!query || typeof query !== "string") {
-      return res.status(400).json({ error: "Search query is required" });
-    }
-
-    if (!aiClient) {
-      // Graceful fallback if no GEMINI_API_KEY is configured
-      return res.json({
-        answer: `Verified Clinical Information: According to current global health guidelines (WHO & Indian Council of Medical Research), for "${query}", maintain adequate oral hydration, rest, monitor vital signs, and seek clinical evaluation if symptoms escalate.`,
-        groundingChunks: [
-          {
-            web: {
-              uri: "https://www.who.int/emergencies/disease-outbreak-news",
-              title: "World Health Organization (WHO) Clinical Guidance",
-            },
-          },
-          {
-            web: {
-              uri: "https://www.icmr.gov.in/",
-              title: "Indian Council of Medical Research (ICMR) Health Protocols",
-            },
-          },
-        ],
-        webSearchQueries: [query, `${query} clinical treatment guidelines`],
-        simulated: true,
-      });
-    }
-
     const langPrompt =
       language === "te"
         ? "Respond in Telugu with clear medical guidelines."
@@ -114,14 +217,20 @@ app.post("/api/gemini/grounded-health-search", async (req, res) => {
         ? "Respond in Hindi with clear medical guidelines."
         : language === "ta"
         ? "Respond in Tamil with clear medical guidelines."
+        : language === "kn"
+        ? "Respond in Kannada with clear medical guidelines."
+        : language === "bn"
+        ? "Respond in Bengali with clear medical guidelines."
+        : language === "es"
+        ? "Respond in Spanish with clear medical guidelines."
         : "Respond in English with clear medical guidelines.";
 
-    const promptText = `You are Silent Guardian's verified clinical search assistant. The user is asking: "${query}".
+    const promptText = `You are Care Preempt's verified clinical search assistant. The user is asking: "${trimmedQuery}".
 ${langPrompt}
 Provide up-to-date, grounded, and accurate clinical safety guidance, immediate actions, when to see a specialist, and verified health recommendations. Keep the answer structured, empathetic, and scannable with bullet points.`;
 
     const response = await aiClient.models.generateContent({
-      model: "gemini-3.8-flash",
+      model: "gemini-2.5-flash",
       contents: promptText,
       config: {
         tools: [{ googleSearch: {} }],
@@ -141,10 +250,8 @@ Provide up-to-date, grounded, and accurate clinical safety guidance, immediate a
       simulated: false,
     });
   } catch (error: any) {
-    console.error("Gemini Search Grounding Error:", error);
-    return res.status(500).json({
-      error: error.message || "Failed to execute grounded health search",
-    });
+    console.warn("Gemini Search Grounding fallback activated:", error?.message || error);
+    return res.json(buildFallbackClinicalSearch(trimmedQuery));
   }
 });
 
@@ -181,16 +288,16 @@ async function sendRealEmailOtp(toEmail: string, otpCode: string): Promise<{ sen
     const htmlContent = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f172a; color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #1e293b;">
         <div style="background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%); padding: 32px 24px; text-align: center;">
-          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px;">Silent Guardian</h1>
-          <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #ccfbf1; font-weight: 600;">Zero-Latency Healthcare Safety Grid</p>
+          <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px;">Care Preempt</h1>
+          <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #ccfbf1; font-weight: 600;">Predictive Healthcare Safety Net</p>
         </div>
         <div style="padding: 32px 28px; background-color: #0f172a;">
           <p style="font-size: 15px; color: #cbd5e1; margin-top: 0;">Hello,</p>
-          <p style="font-size: 14px; color: #94a3b8; line-height: 1.6;">You are verifying your identity or accessing your emergency clinical safety account on <strong>Silent Guardian</strong>. Use the single-use authorization code below:</p>
+          <p style="font-size: 14px; color: #94a3b8; line-height: 1.6;">You are verifying your identity or accessing your emergency clinical safety account on <strong>Care Preempt</strong>. Use the single-use authorization code below:</p>
           
           <div style="margin: 28px 0; padding: 24px; background: #1e293b; border-radius: 12px; text-align: center; border: 1px solid #334155;">
             <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: #2dd4bf; font-weight: 700; margin-bottom: 8px;">Your Verification Code</div>
-            <div style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 12px; color: #ffffff; text-shadow: 0 0 20px rgba(45, 212, 191, 0.4);">${otpCode}</div>
+            <div style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 12px; color: #ffffff;">${otpCode}</div>
             <div style="font-size: 12px; color: #64748b; margin-top: 10px;">Expires in 5 minutes &bull; Strictly confidential</div>
           </div>
 
@@ -201,16 +308,16 @@ async function sendRealEmailOtp(toEmail: string, otpCode: string): Promise<{ sen
           <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin-bottom: 0;">If you did not request this verification code, your medical profile remains encrypted and inaccessible without this OTP.</p>
         </div>
         <div style="padding: 16px 24px; background-color: #090d16; border-top: 1px solid #1e293b; text-align: center; font-size: 11px; color: #475569;">
-          &copy; ${new Date().getFullYear()} Silent Guardian Healthcare Grid &bull; ISO-27001 & NABH Digital Standards
+          &copy; ${new Date().getFullYear()} Care Preempt Healthcare Grid &bull; ISO-27001 & NABH Digital Standards
         </div>
       </div>
     `;
 
     const info = await transporter.sendMail({
-      from: '"Silent Guardian Safety Grid" <security@silentguardian.org>',
+      from: '"Care Preempt Safety Grid" <security@carepreempt.org>',
       to: toEmail,
-      subject: `Your Silent Guardian Verification Code: ${otpCode}`,
-      text: `Your Silent Guardian verification code is: ${otpCode}. Valid for 5 minutes.`,
+      subject: `Your Care Preempt Verification Code: ${otpCode}`,
+      text: `Your Care Preempt verification code is: ${otpCode}. Valid for 5 minutes.`,
       html: htmlContent,
     });
 
@@ -312,7 +419,7 @@ app.post("/api/auth/verify-otp", (req, res) => {
     return res.json({
       verified: true,
       email: cleanEmail,
-      message: "Email successfully verified with Silent Guardian Security Grid.",
+      message: "Email successfully verified with Care Preempt Security Grid.",
     });
   } catch (error: any) {
     console.error("Error verifying OTP:", error);
@@ -325,13 +432,14 @@ async function startServer() {
   const isProduction = process.env.NODE_ENV === "production";
   const { port, host, hmrEnabled } = resolveServerConfig();
   let viteServer: { close: () => Promise<void> } | null = null;
+  const httpServer = http.createServer(app);
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: hmrEnabled,
+        hmr: hmrEnabled ? { server: httpServer } : false,
       },
       appType: "spa",
     });
@@ -345,7 +453,7 @@ async function startServer() {
     });
   }
 
-  const httpServer = app.listen(port, host, () => {
+  httpServer.listen(port, host, () => {
     console.log(`Care Preempt full-stack server running on http://${host}:${port}`);
   });
 

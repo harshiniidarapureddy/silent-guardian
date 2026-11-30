@@ -111,28 +111,28 @@ test("toggleAssistiveDeviceConnection flips pairing state cleanly", () => {
   assert.equal(toggled[1].connected, INITIAL_ASSISTIVE_DEVICES[1].connected);
 });
 
-test("filterRecommendedDevices covers every category including Mobility Aids and Vitals & Health Monitoring with visualKey & altText", () => {
-  const allCategories: AssistiveTechCategory[] = [
+test("filterRecommendedDevices covers strictly 9 disability aids across 4 categories with zero vitals machines mixed in", () => {
+  assert.equal(RECOMMENDED_ASSISTIVE_TECH.length, 9);
+  const disabilityCategories: AssistiveTechCategory[] = [
     "Vision Support",
     "Hearing Support",
     "Hands-Free Control",
     "Mobility Aids",
-    "Vitals & Health Monitoring",
   ];
-  for (const cat of allCategories) {
+  for (const cat of disabilityCategories) {
     const items = filterRecommendedDevices(RECOMMENDED_ASSISTIVE_TECH, cat, "");
     assert.ok(items.length >= 2, `Category ${cat} should have at least 2 items`);
     assert.ok(items.every((d) => d.category === cat));
     assert.ok(items.every((d) => Boolean(d.visualKey) && d.altText.length >= 20));
   }
 
+  // Strictly zero vitals monitoring machines in Special Assistive Devices
   const vitals = filterRecommendedDevices(
     RECOMMENDED_ASSISTIVE_TECH,
     "Vitals & Health Monitoring",
     ""
   );
-  assert.equal(vitals.length, 5);
-  assert.ok(vitals.every((d) => Boolean(d.howToUseTip && d.howToUseTip.length >= 20)));
+  assert.equal(vitals.length, 0);
 
   const glassesSearch = filterRecommendedDevices(
     RECOMMENDED_ASSISTIVE_TECH,

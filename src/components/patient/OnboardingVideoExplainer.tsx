@@ -85,7 +85,7 @@ export const TRIAGE_EXPLAINER_STAGES = [
     color: "teal",
     description: "Multimodal ingestion: Wearable sensors stream live pulse and SpO2 while citizen speaks or types symptoms in their native tongue.",
     narration: {
-      en: "Step 1: Patient vital signs are continuously captured from smart wearables and multimodal voice or text descriptions.",
+      en: "Step 1: User vital signs are continuously captured from smart wearables and multimodal voice or text descriptions.",
       te: "దశ 1: స్మార్ట్ వాచ్ మరియు మొబైల్ ద్వారా రోగి పల్స్, ఆక్సిజన్ మరియు లక్షణాల సమాచారం తక్షణమే సేకరించబడుతుంది.",
       hi: "चरण 1: स्मार्ट वियरेबल्स और मरीज के लक्षणों का विवरण रीयల్-टाइम में रिकॉर्ड किया जाता है।"
     },
@@ -641,7 +641,7 @@ export function OnboardingVideoExplainer({
                 <g transform="translate(12, 130)">
                   <rect x="0" y="0" width="196" height="52" rx="6" fill="#042f2e" stroke="#14b8a6" strokeWidth="1.5" />
                   <text x="10" y="18" fill="#2dd4bf" fontSize="9" fontWeight="extrabold">TRAUMA ICU BAY #04 RESERVED</text>
-                  <text x="10" y="30" fill="#ccfbf1" fontSize="7.5">Patient admittance barcode generated.</text>
+                  <text x="10" y="30" fill="#ccfbf1" fontSize="7.5">User admittance barcode generated.</text>
                   <text x="10" y="42" fill="#a7f3d0" fontSize="7.5" fontWeight="bold">Family Guardian notified via automated SMS.</text>
                 </g>
               </g>

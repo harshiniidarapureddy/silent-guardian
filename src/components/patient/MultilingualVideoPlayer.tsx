@@ -39,7 +39,7 @@ export const FIRST_AID_VIDEO_GUIDES: VideoGuideItem[] = [
         code: "en",
         label: "English",
         narrationText: [
-          "Step 1: Patient vital signs are continuously captured from smart wearables and multimodal voice or text descriptions.",
+          "Step 1: User vital signs are continuously captured from smart wearables and multimodal voice or text descriptions.",
           "Step 2: Care Preempt's AI neural engine evaluates clinical danger signals using the international Emergency Severity Index.",
           "Step 3: An automated emergency SMS and live GPS map link are instantly dispatched to your family guardian.",
           "Step 4: Nearby hospital trauma team reserves Bed #04 while 108 ALS ambulance speeds through green corridors."
@@ -119,7 +119,7 @@ export const FIRST_AID_VIDEO_GUIDES: VideoGuideItem[] = [
   },
   {
     id: "hospital-patient-intake",
-    title: "Patient Taken by Hospital: Ambulance Handoff & Emergency Trauma Admission",
+    title: "User Taken by Hospital: Ambulance Handoff & Emergency Trauma Admission",
     category: "Hospital Emergency & EMS Transfer",
     duration: 100,
     description: "Realistic clinical simulation of a patient being taken in by emergency hospital services: on-scene paramedic loading, rapid ambulance transport with continuous telemetry, ER trauma bay reception, SBAR physician handoff, and immediate ICU bed admission.",
@@ -222,7 +222,7 @@ export const FIRST_AID_VIDEO_GUIDES: VideoGuideItem[] = [
   },
   {
     id: "cpr-man-simulator",
-    title: "Manual CPR Action Simulator: Rescuer Compressing Patient Chest",
+    title: "Manual CPR Action Simulator: Rescuer Compressing User Chest",
     category: "Cardiac Life Support (CPR / AED)",
     duration: 120,
     description: "Realistic manual CPR demonstration showing a man kneeling beside a collapsed victim on the floor, locking arms at 90°, and delivering manual chest compressions at 100-120 BPM with 30:2 rescue breath cycles.",

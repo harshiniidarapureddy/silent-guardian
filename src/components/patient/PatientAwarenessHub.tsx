@@ -140,7 +140,12 @@ export function PatientAwarenessHub() {
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-slate-300">
                   <ShieldCheck size={14} className="text-teal-400 shrink-0" aria-hidden="true" />
-                  <span>{spotlightVideo.medicalSource}</span>
+                  <span>
+                    {spotlightVideo.clinicalInstructor || spotlightVideo.medicalSource}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Verified by {spotlightVideo.medicalSource}
                 </div>
               </div>
 
@@ -281,8 +286,8 @@ export function PatientAwarenessHub() {
                   <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-slate-950/85 text-white font-mono text-[11px] font-semibold tabular-nums">
                     {video.durationLabel}
                   </span>
-                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-950/80 text-slate-100 text-[10px] font-semibold">
-                    {video.quality} · CC
+                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-950/85 text-slate-100 text-[10px] font-semibold">
+                    {video.youtubeEmbedId ? "In-App Video · 6-Lang CC" : `${video.quality} · CC`}
                   </span>
                 </button>
 
@@ -307,13 +312,18 @@ export function PatientAwarenessHub() {
                   </p>
 
                   <div className="pt-1 space-y-1 text-[11px] text-slate-500">
-                    <div className="flex items-center gap-1.5 text-slate-700 font-medium truncate">
+                    <div className="flex items-center gap-1.5 text-slate-800 font-semibold truncate">
                       <ShieldCheck
                         size={12}
                         className="text-teal-700 shrink-0"
                         aria-hidden="true"
                       />
-                      <span className="truncate">{video.medicalSource}</span>
+                      <span className="truncate">
+                        {video.clinicalInstructor || video.medicalSource}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {video.medicalSource}
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1">
@@ -334,7 +344,7 @@ export function PatientAwarenessHub() {
 
               <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500 font-medium">
-                  Synced Transcript & CC
+                  {video.youtubeEmbedId ? "Plays In-App · 6-Lang Guide" : "Synced Transcript & CC"}
                 </span>
                 <Button
                   type="button"
@@ -344,7 +354,7 @@ export function PatientAwarenessHub() {
                   className="bg-slate-900 hover:bg-teal-800 text-white text-xs font-semibold h-8 px-3.5 whitespace-nowrap"
                 >
                   <Play size={12} className="mr-1.5 fill-white" aria-hidden="true" />
-                  Watch Video
+                  Watch In-App
                 </Button>
               </div>
             </article>

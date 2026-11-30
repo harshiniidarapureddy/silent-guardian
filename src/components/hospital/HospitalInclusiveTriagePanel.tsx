@@ -406,7 +406,7 @@ export function PatientClinicalDirectivesModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close patient directives profile"
+            aria-label="Close user directives profile"
             className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
             <X size={18} aria-hidden="true" />
@@ -447,7 +447,7 @@ export function PatientClinicalDirectivesModal({
               </>
             ) : (
               <p className="text-xs text-slate-600">
-                No specialized sensory or assistive device flags registered for this patient. Standard clinical triage communication applies.
+                No specialized sensory or assistive device flags registered for this user. Standard clinical triage communication applies.
               </p>
             )}
           </div>
@@ -525,7 +525,7 @@ export function PatientClinicalDirectivesModal({
               </div>
             ) : (
               <p className="text-xs text-slate-600">
-                This patient has not opted into the Care Preempt Organ Donor Registry.
+                This user has not opted into the Care Preempt Organ Donor Registry.
               </p>
             )}
           </div>

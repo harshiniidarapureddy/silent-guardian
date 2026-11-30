@@ -34,16 +34,16 @@ function createMockStorage() {
 }
 
 test("Hospital Special Devices inventory math computes stock status, adjusts stock safely, and assigns/returns units", () => {
-  assert.equal(INITIAL_HOSPITAL_SPECIAL_DEVICES.length, 10);
+  assert.equal(INITIAL_HOSPITAL_SPECIAL_DEVICES.length, 9);
   const vitalsDevices = INITIAL_HOSPITAL_SPECIAL_DEVICES.filter(
     (d) => d.category === "Vitals & Health Monitoring"
   );
-  assert.equal(vitalsDevices.length, 5);
+  assert.equal(vitalsDevices.length, 0);
 
   // Verify initial status classification covers In Stock, Low Stock, and Out of Stock
-  const glasses = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-vision-glasses")!;
-  const pagers = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-visual-pagers")!;
-  const switches = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-voice-switches")!;
+  const glasses = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-envision-glasses")!;
+  const pagers = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-safestep-beacon")!;
+  const switches = INITIAL_HOSPITAL_SPECIAL_DEVICES.find((d) => d.id === "hsd-ablenet-blue2")!;
 
   assert.equal(computeStockStatus(computeAvailableUnits(glasses), glasses.lowStockThreshold), "In Stock");
   assert.equal(computeStockStatus(computeAvailableUnits(pagers), pagers.lowStockThreshold), "Out of Stock");
@@ -63,7 +63,7 @@ test("Hospital Special Devices inventory math computes stock status, adjusts sto
   const afterAttemptBelow = adjustHospitalDeviceStock(INITIAL_HOSPITAL_SPECIAL_DEVICES, pagers.id, -5);
   assert.equal(afterAttemptBelow.find((d) => d.id === pagers.id)!.totalStock, pagers.assignedUnits);
 
-  // Restocking Out of Stock pagers by +5 brings them back In Stock
+  // Restocking Out of Stock beacons by +5 brings them back In Stock
   const afterRestock = adjustHospitalDeviceStock(INITIAL_HOSPITAL_SPECIAL_DEVICES, pagers.id, 5);
   const restockedPagers = afterRestock.find((d) => d.id === pagers.id)!;
   assert.equal(computeAvailableUnits(restockedPagers), 5);
@@ -110,7 +110,7 @@ test("Multilingual Awareness Catalog supports 6 languages, synced captions, filt
     AWARENESS_LANGUAGES.map((l) => l.code),
     ["en", "hi", "te", "ta", "kn", "es"]
   );
-  assert.equal(PREDEFINED_AWARENESS_VIDEOS.length, 6);
+  assert.equal(PREDEFINED_AWARENESS_VIDEOS.length, 9);
   assert.equal(formatVideoTime(255), "04:15");
 
   // Verify every video has captions in all 6 languages

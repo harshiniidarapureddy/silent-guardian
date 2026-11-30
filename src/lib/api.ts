@@ -4,6 +4,7 @@ import {
   FeedbackItem, ScamReport, TriageMessage, AdminAuditLog, SecurityStatus, NotificationItem, GuardianAlert,
   WearableDevice, VitalSignRecord, HourlyHeartRatePoint, StepTrackingRecord, GroundedSearchResult
 } from '../types';
+import defaultPatientAvatar from '../assets/images/avatar_patient_male_1795617462037.jpg';
 import {
   INITIAL_HOSPITALS, INITIAL_PATIENTS, INITIAL_BEDS, INITIAL_AMBULANCES,
   INITIAL_DOCTORS, INITIAL_PHARMACY, INITIAL_BLOOD_REQUESTS, INITIAL_ALERTS,
@@ -22,8 +23,28 @@ import { evaluateSymptomTriage } from './triageAi';
 
 export const API = "/api";
 
+// Keep large 500+ record catalogs (with rich SVG visuals) in memory so browser
+// localStorage stays well under the 5MB quota for user auth, profiles, and settings.
+const LARGE_MEMORY_KEYS = new Set([
+  "hospitals",
+  "doctors",
+  "patients",
+  "ambulances",
+  "pharmacy",
+  "blood_donors",
+  "medicines",
+]);
+const MEMORY_STORE = new Map<string, unknown>();
+
 // Helper to safely load or initialize local storage collections
 function getStored<T>(key: string, fallback: T): T {
+  if (LARGE_MEMORY_KEYS.has(key)) {
+    if (MEMORY_STORE.has(key)) {
+      return MEMORY_STORE.get(key) as T;
+    }
+    MEMORY_STORE.set(key, fallback);
+    return fallback;
+  }
   try {
     const val = localStorage.getItem(`sg_${key}`);
     if (!val) {
@@ -32,20 +53,37 @@ function getStored<T>(key: string, fallback: T): T {
     }
     return JSON.parse(val) as T;
   } catch {
+    if (MEMORY_STORE.has(key)) return MEMORY_STORE.get(key) as T;
     return fallback;
   }
 }
 
 function setStored<T>(key: string, data: T): void {
+  if (LARGE_MEMORY_KEYS.has(key)) {
+    MEMORY_STORE.set(key, data);
+    return;
+  }
   try {
     localStorage.setItem(`sg_${key}`, JSON.stringify(data));
-  } catch (e) {
-    console.error(`Failed to store sg_${key}`, e);
+  } catch {
+    // Gracefully fall back to in-memory storage if browser storage quota is tight
+    MEMORY_STORE.set(key, data);
   }
 }
 
 // Initialize seed data on first run ensuring 500+ records in all primary catalogs
 export function initializeStorage() {
+  // Evict legacy oversized catalog blobs from localStorage if present
+  try {
+    for (const key of LARGE_MEMORY_KEYS) {
+      if (localStorage.getItem(`sg_${key}`)) {
+        localStorage.removeItem(`sg_${key}`);
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+
   const hosps = getStored<Hospital[]>('hospitals', []);
   if (!hosps || hosps.length < 500) {
     setStored('hospitals', generate500Hospitals());
@@ -156,10 +194,10 @@ export function initializeStorage() {
     };
     saveAuth("sg-token-patient", defaultUser);
     
-    // Set matching profile with Anime Avatar
+    // Set matching clinical profile portrait
     setStored('profile_usr-patient-main', {
       preferred_name: "Ramesh Sharma",
-      photo_url: "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04",
+      photo_url: defaultPatientAvatar,
       age_bracket: "adult",
       language: "en",
       location: "Hyderabad",
@@ -351,7 +389,7 @@ export const api = {
       const pKey = currentUser ? `profile_${currentUser.id}` : 'profile_default';
       result = getStored<Profile>(pKey, {
         preferred_name: currentUser?.preferred_name || "User",
-        photo_url: "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04",
+        photo_url: defaultPatientAvatar,
         age_bracket: "adult",
         language: "en",
         location: "Hyderabad",
@@ -717,7 +755,7 @@ export const api = {
       const initialProfile: Profile = {
         user_id: user.id,
         preferred_name: name,
-        photo_url: role === 'patient' ? "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04" : undefined,
+        photo_url: role === 'patient' ? defaultPatientAvatar : undefined,
         age: parsedAge,
         gender: payload.gender || "Male",
         age_bracket: ageBracket,
@@ -791,7 +829,7 @@ export const api = {
         if (!existingProf) {
           setStored(profKey, {
             preferred_name: match.name,
-            photo_url: match.role === 'patient' ? "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04" : undefined,
+            photo_url: match.role === 'patient' ? defaultPatientAvatar : undefined,
             age_bracket: "adult",
             language: "en",
             location: "Hyderabad",
@@ -827,7 +865,7 @@ export const api = {
         const profKey = `profile_${user.id}`;
         setStored(profKey, {
           preferred_name: enteredEmail.split('@')[0],
-          photo_url: targetRole === 'patient' ? "https://api.dicebear.com/7.x/adventurer/svg?seed=HikariGuardian&hair=short01&eyes=variant04" : undefined,
+          photo_url: targetRole === 'patient' ? "animated:pulse-guardian" : undefined,
           age_bracket: "adult",
           language: "en",
           location: "Hyderabad",
@@ -1249,7 +1287,7 @@ export const api = {
       result = {
         verified: true,
         email,
-        message: 'Email address verified successfully with Silent Guardian Security Grid.'
+        message: 'Email address verified successfully with Care Preempt Security Grid.'
       };
     }
 

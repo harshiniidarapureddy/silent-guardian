@@ -17,6 +17,24 @@ import {
   saveOnboardingDraft,
 } from "../lib/signupDraft";
 import { OnboardingVideoExplainer } from "../components/patient/OnboardingVideoExplainer";
+import {
+  AnimatedAvatarGrid,
+  AvatarDisplay,
+} from "../components/shared/AnimatedAvatar";
+import {
+  DEFAULT_ANIMATED_AVATAR_ID,
+  buildAnimatedAvatarRef,
+  getAnimatedAvatarById,
+  parseAnimatedAvatarId,
+  saveSelectedAvatarId,
+} from "../lib/animatedAvatars";
+import defaultPatientAvatar from "../assets/images/avatar_patient_male_1795617462037.jpg";
+import femalePatientAvatar from "../assets/images/avatar_patient_default_1795616088150.jpg";
+
+function buildMonogramBadge(initials: string, bg: string, fg: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="${fg}" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="700" letter-spacing="2">${initials}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
 
 const LANGS = [
   { v: "en", l: "English (Global)" },
@@ -56,18 +74,12 @@ const POPULAR_LOCATIONS = [
 ];
 
 export const ANIME_AVATARS_COLLECTION = [
-  { id: "an1", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=KenjiDoctor&hair=short01&eyes=variant04", name: "Kenji", title: "Anime Medic Sensei" },
-  { id: "an2", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=SakuraMedic&hair=long01&eyes=variant02", name: "Sakura", title: "Anime Healer Girl" },
-  { id: "an3", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=RenStudent&hair=short02&eyes=variant06", name: "Ren", title: "Anime Student Scholar" },
-  { id: "an4", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=AoiStudent&hair=long03&eyes=variant10", name: "Aoi", title: "Anime Student & Helper" },
-  { id: "an5", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=CyberHealer&hair=short04", name: "Kaito", title: "Cyber Healer Hero" },
-  { id: "an6", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=YukiClinic&hair=long04", name: "Yuki", title: "Kawaii Clinic Specialist" },
-  { id: "an7", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=DaikiGuardian&hair=short05", name: "Daiki", title: "Guardian Defender" },
-  { id: "an8", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=ShunDoctor&hair=short06", name: "Shun", title: "Resident Physician" },
-  { id: "an9", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=HanaEMT&hair=long02", name: "Hana", title: "Chibi EMT Responder" },
-  { id: "an10", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=MikoPriestess&hair=long05", name: "Miko", title: "Shrine Healer" },
-  { id: "an11", url: "https://api.dicebear.com/7.x/adventurer/svg?seed=HarutoHero&hair=short03", name: "Haruto", title: "Campus First Aider" },
-  { id: "an12", url: "https://api.dicebear.com/7.x/bottts/svg?seed=MechaTrauma", name: "Mecha", title: "Trauma Cyber-Unit" },
+  { id: "cp1", url: defaultPatientAvatar, name: "Portrait A", title: "Standard Health ID Portrait" },
+  { id: "cp2", url: femalePatientAvatar, name: "Portrait B", title: "Standard Health ID Portrait" },
+  { id: "cp3", url: buildMonogramBadge("CP", "#0F766E", "#FFFFFF"), name: "Teal ID", title: "Clinical Teal Monogram" },
+  { id: "cp4", url: buildMonogramBadge("PT", "#0F172A", "#F8FAFC"), name: "Slate ID", title: "Patient Identity Monogram" },
+  { id: "cp5", url: buildMonogramBadge("MD", "#065F46", "#ECFDF5"), name: "Care ID", title: "Verified Care Monogram" },
+  { id: "cp6", url: buildMonogramBadge("GD", "#1E3A8A", "#EFF6FF"), name: "Guardian", title: "Family Guardian Badge" },
 ];
 
 export default function Onboarding() {
@@ -117,7 +129,8 @@ export default function Onboarding() {
   );
 
   const [selectedAvatar, setSelectedAvatar] = useState(
-    initialDraft?.selectedAvatar ?? ANIME_AVATARS_COLLECTION[0].url
+    initialDraft?.selectedAvatar ??
+      buildAnimatedAvatarRef(DEFAULT_ANIMATED_AVATAR_ID)
   );
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
   const [showVideoExplainer, setShowVideoExplainer] = useState(false);
@@ -332,6 +345,10 @@ export default function Onboarding() {
       await api.post("/profile", profilePayload);
 
       const u = getUser();
+      const chosenAvatarId = parseAnimatedAvatarId(activePhoto);
+      if (chosenAvatarId) {
+        saveSelectedAvatarId(chosenAvatarId, u?.id);
+      }
       if (u) {
         saveAuth(localStorage.getItem("sg_token") || "token", {
           ...u,
@@ -397,13 +414,13 @@ export default function Onboarding() {
                   {step === 1 && "Identity & Demographics"}
                   {step === 2 && "Clinical Profile & Blood Net"}
                   {step === 3 && "Emergency Guardian & Protocols"}
-                  {step === 4 && "Choose Your Avatar"}
+                  {step === 4 && "Choose Your Animated Avatar"}
                 </h1>
                 <p className="text-xs text-slate-500 mt-1">
                   {step === 1 && "First, tell us what to call you and share your basic demographic details."}
                   {step === 2 && "Share your blood group and community emergency response capabilities."}
                   {step === 3 && "Register your family emergency guardian for automated AI triage SMS."}
-                  {step === 4 && "Choose an anime avatar or upload a photo for your medical pass."}
+                  {step === 4 && "Choose an animated SVG avatar or upload your photo for your User Profile & Emergency Pass."}
                 </p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 shadow-sm">
@@ -785,34 +802,38 @@ export default function Onboarding() {
           )}
 
           {/* ========================================================================= */}
-          {/* STEP 4: Choose Your Avatar */}
+          {/* STEP 4: Choose Your Animated Avatar */}
           {/* ========================================================================= */}
           {step === 4 && (
             <div className="space-y-6">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <Sparkles size={18} className="text-purple-600" />
-                  <span>Choose Your Avatar</span>
+                  <Sparkles size={18} className="text-teal-700" />
+                  <span>Choose Your Animated Avatar</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Select an anime avatar or upload your photo for your emergency triage pass & hospital wristband.
+                  Select a live animated avatar or upload your own photo — saved persistently across your User Portal, Profile, and Donor cards.
                 </p>
               </div>
 
               {/* Active Avatar Preview Card */}
-              <div className="p-4 bg-gradient-to-r from-purple-50 via-slate-50 to-teal-50 border border-purple-200 rounded-2xl flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-purple-500 shadow-sm bg-white shrink-0">
-                    <img src={activePhoto} alt="Selected Avatar" className="w-full h-full object-cover" />
-                  </div>
+              <div className="p-4 bg-gradient-to-r from-teal-50/70 via-slate-50 to-slate-50 border border-teal-200 rounded-2xl flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <AvatarDisplay
+                    photoUrl={customPhoto || selectedAvatar}
+                    fallbackAvatarId={parseAnimatedAvatarId(selectedAvatar) || DEFAULT_ANIMATED_AVATAR_ID}
+                    size="lg"
+                    alt="Selected User Avatar"
+                    showLiveDot
+                  />
                   <div>
                     <div className="text-sm font-bold text-slate-900">
                       {name || "Your Profile"}
                     </div>
-                    <div className="text-xs text-purple-700 font-medium">
+                    <div className="text-xs text-teal-800 font-semibold">
                       {customPhoto
                         ? "Custom Uploaded Photo"
-                        : ANIME_AVATARS_COLLECTION.find(a => a.url === selectedAvatar)?.title || "Anime Avatar"}
+                        : getAnimatedAvatarById(parseAnimatedAvatarId(selectedAvatar)).name}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {gender} · {age} yrs · Blood {bloodGroup} · {effectiveLocation}
@@ -821,7 +842,7 @@ export default function Onboarding() {
                 </div>
 
                 {/* Upload Button */}
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shadow-xs transition-all shrink-0">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer transition-all shrink-0">
                   <Upload size={14} />
                   <span>Upload Photo</span>
                   <input
@@ -833,42 +854,24 @@ export default function Onboarding() {
                 </label>
               </div>
 
-              {/* 12 Anime Avatars Gallery */}
+              {/* 8 Animated SVG/CSS Avatars */}
               <div>
-                <Label className="text-xs font-bold text-slate-800 mb-2 block">
-                  Select Anime Avatar Collection ({ANIME_AVATARS_COLLECTION.length})
+                <Label className="text-xs font-bold text-slate-800 mb-2.5 block">
+                  Select Animated Healthcare Avatar (8 Live Designs)
                 </Label>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 max-h-56 overflow-y-auto p-2.5 bg-slate-50 rounded-2xl border border-slate-200 sg-scrollbar">
-                  {ANIME_AVATARS_COLLECTION.map((av) => {
-                    const isSelected = !customPhoto && selectedAvatar === av.url;
-                    return (
-                      <button
-                        key={av.id}
-                        type="button"
-                        onClick={() => {
-                          setCustomPhoto(null);
-                          setSelectedAvatar(av.url);
-                        }}
-                        className={`group relative rounded-2xl overflow-hidden aspect-square border-2 transition-all cursor-pointer ${
-                          isSelected
-                            ? "border-purple-600 ring-2 ring-purple-400/50 scale-105 shadow-md bg-purple-100"
-                            : "border-slate-200 hover:border-purple-300 bg-white"
-                        }`}
-                        title={`${av.name} · ${av.title}`}
-                      >
-                        <img src={av.url} alt={av.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        {isSelected && (
-                          <div className="absolute inset-0 bg-purple-600/30 backdrop-blur-xs flex items-center justify-center">
-                            <Check size={20} className="text-white drop-shadow-md font-bold" />
-                          </div>
-                        )}
-                        <span className="absolute bottom-0 inset-x-0 bg-slate-900/80 text-[10px] text-white font-bold text-center truncate px-1 py-0.5">
-                          {av.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <AnimatedAvatarGrid
+                  selectedAvatarId={
+                    customPhoto
+                      ? ""
+                      : parseAnimatedAvatarId(selectedAvatar) ||
+                        DEFAULT_ANIMATED_AVATAR_ID
+                  }
+                  onSelect={(spec) => {
+                    setCustomPhoto(null);
+                    setSelectedAvatar(buildAnimatedAvatarRef(spec.id));
+                    saveSelectedAvatarId(spec.id, currentUser?.id);
+                  }}
+                />
               </div>
 
               {/* Navigation & Submit Buttons */}

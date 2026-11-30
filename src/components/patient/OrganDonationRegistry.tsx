@@ -1,15 +1,20 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  Award,
   Check,
   CheckCircle2,
   Copy,
   Download,
   ExternalLink,
+  FileBadge2,
   HeartHandshake,
   Info,
+  PhoneCall,
   Printer,
+  Quote,
   Share2,
   ShieldCheck,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -26,6 +31,24 @@ import {
   generateNextOfKinMessage,
   validateOrganPledge,
 } from "../../lib/accessibilityLogic";
+import {
+  MANDATORY_PLEDGE_LEGAL_NOTICE,
+  ORGAN_DONATION_FIVE_STEPS,
+  ORGAN_DONATION_HELPLINES,
+  ORGAN_GRATITUDE_EMBED_URL,
+  ORGAN_GRATITUDE_STORIES,
+  ORGAN_IMPACT_HEADLINE,
+  generatePledgeCertificateSvg,
+} from "../../lib/organCertificateLogic";
+import { AvatarDisplay } from "../shared/AnimatedAvatar";
+import { loadSelectedAvatarId } from "../../lib/animatedAvatars";
+import { resolveRealAssetUrl } from "../shared/realAssetResolver";
+
+const RECIPIENT_PORTRAIT_FALLBACK =
+  "data:image/svg+xml;charset=UTF-8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="80" fill="#CCFBF1"/><circle cx="80" cy="60" r="28" fill="#0F766E"/><path d="M36 142 C36 112 56 96 80 96 C104 96 124 112 124 142" fill="#0F766E"/></svg>`
+  );
 
 const MYTHS_AND_FACTS = [
   {
@@ -49,15 +72,33 @@ export function OrganDonationRegistry() {
 
   const [profile, setProfile] = useState<Partial<Profile>>({});
   const [draft, setDraft] = useState<OrganDonorPledge>(organPledge);
+  const [donorAge, setDonorAge] = useState<string>("32");
+  const [witnessName, setWitnessName] = useState<string>("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sharePreviewOpen, setSharePreviewOpen] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [avatarId, setAvatarId] = useState<string>(() =>
+    loadSelectedAvatarId(currentUser?.id)
+  );
+
+  useEffect(() => {
+    const syncAvatar = () => setAvatarId(loadSelectedAvatarId(currentUser?.id));
+    window.addEventListener("profile-updated", syncAvatar);
+    window.addEventListener("storage", syncAvatar);
+    return () => {
+      window.removeEventListener("profile-updated", syncAvatar);
+      window.removeEventListener("storage", syncAvatar);
+    };
+  }, [currentUser?.id]);
 
   useEffect(() => {
     api.get<Partial<Profile>>("/profile").then((res) => {
       const p = res.data || {};
       setProfile(p);
+      if (p.age) {
+        setDonorAge(String(p.age));
+      }
       setDraft((prev) => ({
         ...prev,
         nextOfKinName: prev.nextOfKinName || p.guardian_name || "",
@@ -145,9 +186,38 @@ export function OrganDonationRegistry() {
     }
   };
 
+  const activePledgeForCertificate = organPledge.isDonor ? organPledge : draft;
+  const effectiveWitnessName =
+    witnessName.trim() ||
+    activePledgeForCertificate.nextOfKinName ||
+    "Family Witness";
+
+  const certificateSvg = useMemo(
+    () =>
+      generatePledgeCertificateSvg({
+        holderName,
+        age: donorAge || profile.age || "32",
+        bloodGroup,
+        pledge: organPledge.isDonor
+          ? organPledge
+          : {
+              ...draft,
+              pledgeId: draft.pledgeId || "CP-OD-PREVIEW",
+              pledgedAt: draft.pledgedAt || new Date().toISOString(),
+            },
+        witnessName: effectiveWitnessName,
+      }),
+    [holderName, donorAge, profile.age, bloodGroup, organPledge, draft, effectiveWitnessName]
+  );
+
+  const certificateDataUri = useMemo(
+    () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(certificateSvg)}`,
+    [certificateSvg]
+  );
+
   const handleDownloadCard = () => {
     if (!organPledge.isDonor) {
-      toast.info("Save an active donor pledge first to download your card.");
+      toast.info("Save an active donor pledge first to download your wallet card.");
       return;
     }
     const svg = generateDonorCardSvg(holderName, bloodGroup, organPledge);
@@ -155,17 +225,69 @@ export function OrganDonationRegistry() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `CarePreempt_OrganDonorCard_${(organPledge.pledgeId || "pledge").replace(/[^a-zA-Z0-9-_]/g, "")}.svg`;
+    link.download = `CarePreempt_WalletDonorCard_${(organPledge.pledgeId || "pledge").replace(/[^a-zA-Z0-9-_]/g, "")}.svg`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    toast.success("Digital Organ Donor Card downloaded.");
+    toast.success("Wallet Digital Organ Donor Card downloaded.");
+  };
+
+  const handleDownloadCertificateSvg = () => {
+    if (!organPledge.isDonor) {
+      toast.info("Save an active donor pledge first to download your official certificate.");
+      return;
+    }
+    const blob = new Blob([certificateSvg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `CarePreempt_OrganDonationCertificate_${(organPledge.pledgeId || "pledge").replace(/[^a-zA-Z0-9-_]/g, "")}.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success("Official Pledge Certificate (SVG) downloaded.");
+  };
+
+  const handleDownloadCertificatePng = () => {
+    if (!organPledge.isDonor) {
+      toast.info("Save an active donor pledge first to download your official certificate.");
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2240;
+        canvas.height = 1584;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          handleDownloadCertificateSvg();
+          return;
+        }
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const pngUrl = canvas.toDataURL("image/png");
+        const link = document.createElement("a");
+        link.href = pngUrl;
+        link.download = `CarePreempt_OrganDonationCertificate_${(organPledge.pledgeId || "pledge").replace(/[^a-zA-Z0-9-_]/g, "")}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success("Official Pledge Certificate (High-Res PNG) downloaded.");
+      } catch {
+        handleDownloadCertificateSvg();
+      }
+    };
+    img.onerror = () => handleDownloadCertificateSvg();
+    img.src = certificateDataUri;
   };
 
   const handlePrintCard = () => {
     if (!organPledge.isDonor) {
-      toast.info("Save an active donor pledge first to print your card.");
+      toast.info("Save an active donor pledge first to print your official certificate.");
       return;
     }
     window.print();
@@ -216,54 +338,250 @@ export function OrganDonationRegistry() {
         </div>
       </div>
 
-      {/* Section 1: Educational Overview */}
+      {/* Section 1: Voices of Gratitude — Impact Strip, Inline Video & 3 Heartfelt Recipient Stories */}
       <section
-        aria-labelledby="organ-edu-heading"
-        className="rounded-2xl bg-white border border-slate-200 p-6 space-y-5 no-print"
+        aria-labelledby="voices-gratitude-heading"
+        data-testid="organ-voices-gratitude-section"
+        className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm no-print"
       >
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center flex-shrink-0">
-            <HeartHandshake size={20} aria-hidden="true" />
-          </div>
-          <div>
+        {/* Prominent Impact Banner */}
+        <div className="bg-gradient-to-r from-slate-950 via-teal-950 to-teal-800 px-6 py-5 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-teal-300">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>Voices of Gratitude · Real Lives Saved</span>
+            </div>
             <h2
-              id="organ-edu-heading"
-              className="font-display text-lg font-bold text-slate-900"
+              id="voices-gratitude-heading"
+              className="font-display text-lg sm:text-xl font-bold tracking-tight text-white"
             >
-              Understanding Organ & Tissue Donation
+              {ORGAN_IMPACT_HEADLINE}
             </h2>
-            <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-              One registered donor can save up to <strong>8 lives</strong> through organ donation and restore sight or mobility for up to <strong>50 people</strong> through cornea and tissue donation. Sharing your decision clearly with family brings peace of mind and ensures your wishes are respected.
-            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/15 text-center">
+              <div className="font-display text-xl font-extrabold text-teal-300 tabular-nums">8</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-200 font-semibold">Lives Saved</div>
+            </div>
+            <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/15 text-center">
+              <div className="font-display text-xl font-extrabold text-teal-300 tabular-nums">50+</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-200 font-semibold">Sight & Mobility</div>
+            </div>
           </div>
         </div>
 
-        {/* Visual-First structured step guide if enabled */}
-        {preferences.visualFirst && (
-          <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-teal-900 mb-2.5">
-              3 Clear Steps to Record Your Pledge
+        <div className="p-6 space-y-6">
+          {/* Directly Embedded Inline Gratitude Video (Plays In-App · Zero External YouTube Links) */}
+          <div className="grid lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7">
+              <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 shadow-sm">
+                <div className="relative aspect-video w-full bg-black">
+                  <iframe
+                    src={ORGAN_GRATITUDE_EMBED_URL}
+                    title="Thank You for Giving Me Life — Real Meeting Between Kidney Donor and Recipient"
+                    data-testid="organ-gratitude-video-iframe"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    className="w-full h-full border-0"
+                  />
+                </div>
+                <div className="px-4 py-2.5 bg-slate-900 text-slate-200 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-white truncate">
+                    Thank You for Giving Me Life — Real Meeting Between Kidney Donor &amp; Recipient
+                  </span>
+                  <span className="text-[11px] font-medium text-teal-300 shrink-0">
+                    Penn Medicine · Plays In-App
+                  </span>
+                </div>
+              </div>
             </div>
-            <ol className="grid sm:grid-cols-3 gap-3 text-xs text-slate-800">
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 font-mono">
-                  1
+
+            <div className="lg:col-span-5 space-y-3.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-3 py-1 rounded-lg">
+                <HeartHandshake size={14} aria-hidden="true" />
+                <span>Why Families Choose to Pledge</span>
+              </div>
+              <h3 className="font-display text-xl font-bold text-slate-900 leading-snug">
+                One Voluntary Decision Leaves a Legacy of Life &amp; Hope
+              </h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Every day, thousands of mothers, students, and elders wait patiently for a second chance at life or sight. Documenting your voluntary pledge clearly—and sharing it with your family—turns compassion into a living gift handled with complete clinical ethics and dignity.
+              </p>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 leading-relaxed flex items-start gap-2.5">
+                <ShieldCheck size={16} className="text-teal-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  <strong className="text-slate-900">100% Ethical &amp; Voluntary:</strong> Organ donation is strictly posthumous, non-commercial, and never incurs any cost to the donor&apos;s family.
                 </span>
-                <span>Choose all eligible organs or select specific organs below.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 font-mono">
-                  2
-                </span>
-                <span>Enter your next-of-kin contact and share your summary message.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-full bg-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 font-mono">
-                  3
-                </span>
-                <span>Confirm your pledge to generate and print or download your card.</span>
-              </li>
-            </ol>
+              </div>
+            </div>
+          </div>
+
+          {/* 3 Heartfelt Recipient Thank-You Stories */}
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Heartfelt Thank-You Letters from Transplant Recipients
+              </h3>
+              <span className="text-xs font-medium text-slate-500">
+                Honoring Donors &amp; Their Families
+              </span>
+            </div>
+
+            <div
+              className="grid md:grid-cols-3 gap-4"
+              data-testid="organ-gratitude-stories-grid"
+            >
+              {ORGAN_GRATITUDE_STORIES.map((story) => (
+                <article
+                  key={story.id}
+                  data-testid={`gratitude-story-${story.id}`}
+                  className="rounded-2xl bg-slate-50/80 border border-slate-200 p-5 flex flex-col justify-between gap-4 hover:border-teal-300 transition-colors"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={resolveRealAssetUrl(story.photoUrl)}
+                        alt={story.photoAlt}
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (img.src !== RECIPIENT_PORTRAIT_FALLBACK) {
+                            img.src = RECIPIENT_PORTRAIT_FALLBACK;
+                          }
+                        }}
+                        className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm shrink-0 bg-teal-50"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-900 truncate">
+                          {story.recipientName}, {story.age}
+                        </div>
+                        <div className="text-[11px] font-semibold text-teal-800 truncate">
+                          {story.transplantType}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {story.city} · {story.yearsPostTransplant}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs font-bold text-slate-900 leading-snug">
+                      {story.headline}
+                    </div>
+
+                    <blockquote className="text-xs text-slate-700 leading-relaxed relative pl-4 border-l-2 border-teal-500">
+                      <Quote
+                        size={12}
+                        className="text-teal-600/60 inline mr-1 -mt-0.5"
+                        aria-hidden="true"
+                      />
+                      &ldquo;{story.quote}&rdquo;
+                    </blockquote>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-slate-200/80 text-[11px] font-medium text-teal-900">
+                    {story.donorTribute}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Visual 5-Step "How Organ Donation Works" Process + Helplines + Myths vs Facts */}
+      <section
+        aria-labelledby="organ-edu-heading"
+        data-testid="organ-five-step-section"
+        className="rounded-2xl bg-white border border-slate-200 p-6 space-y-6 no-print"
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-teal-800">
+              Transparent Clinical Process · THOA &amp; NOTTO Form 7 Aligned
+            </p>
+            <h2
+              id="organ-edu-heading"
+              className="font-display text-lg font-bold text-slate-900 mt-0.5"
+            >
+              How Organ &amp; Tissue Donation Works — 5 Clear Steps
+            </h2>
+          </div>
+          <span className="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-xl w-fit">
+            Governed by NOTTO / SOTTO / ROTTO
+          </span>
+        </div>
+
+        {/* 5-Step Visual Process Track */}
+        <ol className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {ORGAN_DONATION_FIVE_STEPS.map((step) => (
+            <li
+              key={step.stepNumber}
+              data-testid={`organ-step-${step.stepNumber}`}
+              className="rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col justify-between gap-3 hover:border-teal-300 transition-colors"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="w-7 h-7 rounded-xl bg-teal-700 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                    {step.stepNumber}
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
+                    {step.subtitle}
+                  </span>
+                </div>
+                <h3 className="text-xs font-bold text-slate-900 leading-snug">
+                  {step.title}
+                </h3>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  {step.description}
+                </p>
+              </div>
+              <div className="pt-2 border-t border-slate-200/80 text-[10px] font-semibold text-slate-500">
+                {step.regulatoryRef}
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        {/* Official India Organ Donation Helplines */}
+        <div
+          className="grid md:grid-cols-2 gap-3.5"
+          data-testid="organ-helplines-grid"
+        >
+          {ORGAN_DONATION_HELPLINES.map((hl) => (
+            <div
+              key={hl.id}
+              className="rounded-xl bg-teal-50/70 border border-teal-200 p-4 flex items-center justify-between gap-4"
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                  <PhoneCall size={16} aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">
+                    {hl.organization}
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                    {hl.description}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="font-mono text-sm font-extrabold text-teal-900">
+                  {hl.phone}
+                </div>
+                <div className="text-[10px] font-semibold text-teal-700">
+                  {hl.availability}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Visual-First quick summary if enabled */}
+        {preferences.visualFirst && (
+          <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-4 text-xs text-slate-800">
+            <strong className="text-teal-900">Visual-First Accessibility Note: </strong>
+            Complete the form below to generate both your formal landscape Pledge Certificate and compact Wallet Digital Donor Card automatically.
           </div>
         )}
 
@@ -275,10 +593,10 @@ export function OrganDonationRegistry() {
               className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2"
             >
               <div className="text-xs font-semibold text-slate-500">
-                Common Question
+                Myth vs. Clinical Fact
               </div>
               <p className="text-xs font-bold text-slate-900 leading-snug">
-                "{item.myth}"
+                &ldquo;{item.myth}&rdquo;
               </p>
               <div className="text-xs text-slate-600 leading-relaxed pt-1 border-t border-slate-200/80">
                 <strong className="text-teal-800">Clinical Fact: </strong>
@@ -296,7 +614,7 @@ export function OrganDonationRegistry() {
             aria-hidden="true"
           />
           <div className="leading-relaxed">
-            <strong className="text-slate-900">Privacy & Voluntary Consent: </strong>
+            <strong className="text-slate-900">Privacy &amp; Voluntary Consent: </strong>
             Your pledge preferences are stored privately in your Care Preempt profile. You remain in complete control and may edit, pause, or revoke your directive at any time.
           </div>
         </div>
@@ -548,6 +866,36 @@ export function OrganDonationRegistry() {
                       </p>
                     )}
                   </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="donor-age-input" className="text-xs font-semibold text-slate-800">
+                      Donor Age (Printed on Certificate)
+                    </Label>
+                    <Input
+                      id="donor-age-input"
+                      type="number"
+                      min={18}
+                      max={110}
+                      value={donorAge}
+                      onChange={(e) => setDonorAge(e.target.value)}
+                      placeholder="e.g. 32"
+                      className="rounded-xl border-slate-300 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="witness-name-input" className="text-xs font-semibold text-slate-800">
+                      Witness Full Name (Certificate Signature Line)
+                    </Label>
+                    <Input
+                      id="witness-name-input"
+                      type="text"
+                      value={witnessName}
+                      onChange={(e) => setWitnessName(e.target.value)}
+                      placeholder="Defaults to Next-of-Kin name if left blank"
+                      className="rounded-xl border-slate-300"
+                    />
+                  </div>
                 </div>
 
                 <label
@@ -719,15 +1067,23 @@ export function OrganDonationRegistry() {
                 className="rounded-2xl bg-gradient-to-br from-slate-900 via-teal-950 to-teal-800 text-white p-6 space-y-5 shadow-lg border border-teal-700/60"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-teal-200">
-                      Care Preempt · Donor Directive
-                    </div>
-                    <div className="font-display text-xl font-bold text-white mt-1">
-                      {holderName}
-                    </div>
-                    <div className="text-xs text-teal-100 font-mono mt-0.5">
-                      ID: {organPledge.pledgeId} · Blood: {bloodGroup}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <AvatarDisplay
+                      photoUrl={profile.photo_url}
+                      fallbackAvatarId={avatarId}
+                      size="md"
+                      alt={holderName}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-teal-200">
+                        Care Preempt · Donor Directive
+                      </div>
+                      <div className="font-display text-xl font-bold text-white mt-0.5 truncate">
+                        {holderName}
+                      </div>
+                      <div className="text-xs text-teal-100 font-mono mt-0.5">
+                        ID: {organPledge.pledgeId} · Blood: {bloodGroup}
+                      </div>
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 px-2.5 py-1 rounded-lg flex-shrink-0">
@@ -782,7 +1138,7 @@ export function OrganDonationRegistry() {
               </div>
             )}
 
-            {/* Print & Download Controls */}
+            {/* Wallet Digital Donor Card Actions */}
             <div className="grid grid-cols-2 gap-3 no-print">
               <Button
                 type="button"
@@ -793,7 +1149,7 @@ export function OrganDonationRegistry() {
                 className="text-xs font-semibold border-slate-300 text-slate-800"
               >
                 <Printer size={14} className="mr-1.5 text-teal-700" aria-hidden="true" />
-                Print Card
+                Print Certificate
               </Button>
               <Button
                 type="button"
@@ -803,12 +1159,102 @@ export function OrganDonationRegistry() {
                 className="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
               >
                 <Download size={14} className="mr-1.5" aria-hidden="true" />
-                Download Card
+                Download Wallet Card
               </Button>
             </div>
+
+            <p className="text-[11px] text-slate-500 leading-relaxed border-t border-slate-100 pt-3">
+              {MANDATORY_PLEDGE_LEGAL_NOTICE}
+            </p>
           </div>
         </div>
       </div>
+
+      {/* Section 4: Official Printable Landscape Certificate of Commitment & Organ Donation Pledge */}
+      <section
+        aria-labelledby="official-certificate-heading"
+        data-testid="official-pledge-certificate-section"
+        className="rounded-2xl bg-white border border-slate-200 p-6 space-y-5 shadow-sm"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center shrink-0">
+              <FileBadge2 size={20} aria-hidden="true" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2
+                  id="official-certificate-heading"
+                  className="font-display text-lg font-bold text-slate-900"
+                >
+                  Official Printable Certificate of Commitment &amp; Organ Donation Pledge
+                </h2>
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200">
+                  {organPledge.isDonor ? "Verified Active Pledge" : "Live Certificate Preview"}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Formal landscape A4 certificate with emblem seal, scannable verification QR code, donor &amp; witness signature lines, and NOTTO Form 7 alignment.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!organPledge.isDonor}
+              onClick={handlePrintCard}
+              data-testid="print-certificate-btn"
+              className="text-xs font-semibold border-slate-300 text-slate-800"
+            >
+              <Printer size={14} className="mr-1.5 text-teal-700" aria-hidden="true" />
+              Print Certificate
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!organPledge.isDonor}
+              onClick={handleDownloadCertificateSvg}
+              data-testid="download-certificate-svg-btn"
+              className="text-xs font-semibold border-slate-300 text-slate-800"
+            >
+              <Download size={14} className="mr-1.5 text-teal-700" aria-hidden="true" />
+              Download Certificate (SVG)
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!organPledge.isDonor}
+              onClick={handleDownloadCertificatePng}
+              data-testid="download-certificate-png-btn"
+              className="bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
+            >
+              <Award size={14} className="mr-1.5" aria-hidden="true" />
+              Download Certificate (PNG)
+            </Button>
+          </div>
+        </div>
+
+        {/* Crisp Live Landscape Certificate Rendering */}
+        <div
+          data-testid="official-certificate-preview"
+          className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:p-4 overflow-hidden"
+        >
+          <img
+            src={certificateDataUri}
+            alt={`Official Certificate of Commitment and Organ Donation Pledge for ${holderName}`}
+            className="w-full h-auto rounded-xl shadow-md border border-slate-200 bg-white"
+          />
+          {!organPledge.isDonor && (
+            <p className="text-center text-xs font-medium text-slate-600 mt-3 no-print">
+              Preview shown above. Confirm and save your voluntary pledge in the form above to activate printing and high-resolution downloads with your official Pledge ID.
+            </p>
+          )}
+        </div>
+      </section>
 
       {/* Confirmation Modal before saving sensitive Organ Donor Pledge */}
       {confirmOpen && (
